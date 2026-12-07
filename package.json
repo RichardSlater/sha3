@@ -1,0 +1,25 @@
+{
+  "name": "sha3-keccak-visualizer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Interactive NIST FIPS 202 SHA-3 & SHAKE Keccak-f[1600] 3D Voxel Prism & 5x5 Lane Inspector",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/three": "^0.172.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  }
+}

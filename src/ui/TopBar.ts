@@ -1,0 +1,394 @@
+import { VARIANT_ORDER, VARIANTS } from '../crypto/constants';
+import type { InputEncoding, VariantId, VisualizationMode } from '../crypto/types';
+import type { AppStore } from '../state/store';
+
+const MULTIBLOCK_SAMPLE =
+  'NIST FIPS 202 SHA-3 Sponge Construction: Keccak-f[1600] absorbs rate-sized blocks sequentially while isolating capacity lanes from direct external exposure — this 200-byte payload spans multiple blocks.';
+
+export class TopBar {
+  private readonly root: HTMLElement;
+  private readonly store: AppStore;
+  private readonly onCopy: (text: string, label?: string) => void;
+
+  private msgInput!: HTMLInputElement;
+  private encodingBtns!: NodeListOf<HTMLButtonElement>;
+  private inputMetaBadge!: HTMLElement;
+  private inputErrorBadge!: HTMLElement;
+  private variantSelect!: HTMLSelectElement;
+  private xofControl!: HTMLElement;
+  private xofBytesInput!: HTMLInputElement;
+  private modeBtns!: NodeListOf<HTMLButtonElement>;
+  private toggleInspectorBtn!: HTMLButtonElement;
+
+  private digestLabelA!: HTMLElement;
+  private digestLenBadge!: HTMLElement;
+  private digestOutputA!: HTMLElement;
+  private verifiedBadge!: HTMLElement;
+
+  private avalancheRow!: HTMLElement;
+  private flipBitInput!: HTMLInputElement;
+  private flipBitMetaEl!: HTMLElement;
+  private flipEmptyNotice!: HTMLElement;
+  private flipControlsWrap!: HTMLElement;
+  private digestOutputB!: HTMLElement;
+  private digestDiffBadge!: HTMLElement;
+
+  constructor(
+    root: HTMLElement,
+    store: AppStore,
+    onCopy: (text: string, label?: string) => void
+  ) {
+    this.root = root;
+    this.store = store;
+    this.onCopy = onCopy;
+
+    this.render();
+    this.bindEvents();
+    this.sync();
+
+    this.store.subscribe((topics) => {
+      if (topics.has('crypto') || topics.has('view')) {
+        this.sync();
+      }
+    });
+  }
+
+  private render(): void {
+    const variantOptions = VARIANT_ORDER.map((id) => {
+      const v = VARIANTS[id];
+      return `<option value="${id}">${v.label} (r=${v.rateBits}, c=${v.capBits})</option>`;
+    }).join('');
+
+    this.root.innerHTML = `
+      <div class="glass-panel rounded-2xl px-3 py-2 flex flex-col gap-2">
+        <div class="flex items-center gap-3">
+          <!-- 2x Square SHA-3 Brand Emblem -->
+          <div
+            class="w-16 h-16 shrink-0 rounded-xl bg-gradient-to-br from-cyan-400 via-sky-500 to-amber-400 p-[1.5px] shadow-[0_0_24px_rgba(34,227,255,0.28)]"
+            aria-label="SHA-3"
+          >
+            <div class="w-full h-full rounded-[10.5px] bg-gradient-to-b from-[#081326] to-[#040914] flex flex-col items-center justify-center pt-0.5">
+              <span class="font-mono text-[10px] font-semibold tracking-[0.24em] pl-[0.24em] text-cyan-300/90 leading-none">SHA</span>
+              <span class="font-mono text-[30px] font-bold leading-none mt-0.5 bg-gradient-to-br from-cyan-200 via-sky-300 to-amber-300 bg-clip-text text-transparent">3</span>
+            </div>
+          </div>
+
+          <div class="flex-1 flex flex-col gap-1.5 min-w-0">
+            <!-- Row 1: Spec subtitle, Input, Variant/XOF, Mode, Drawer Toggle -->
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="leading-tight pr-2.5 border-r border-cyan-300/12 shrink-0">
+                <div class="text-xs font-bold tracking-wider text-cyan-300">FIPS 202</div>
+                <div class="text-[10px] font-mono text-slate-400/90">Keccak-f[1600] · 5×5×64</div>
+              </div>
+
+          <!-- Message Input + Encoding + Presets -->
+          <div class="flex items-center gap-1.5 flex-1 min-w-[200px]">
+            <div class="flex items-center glass-inset rounded-lg p-0.5 shrink-0" role="group" aria-label="Input encoding">
+              <button data-encoding="utf8" class="enc-btn px-1.5 py-1 text-[10px] font-mono rounded-md transition cursor-pointer">UTF-8</button>
+              <button data-encoding="hex" class="enc-btn px-1.5 py-1 text-[10px] font-mono rounded-md transition cursor-pointer">HEX</button>
+            </div>
+            <div class="relative flex-1 min-w-[110px]">
+              <input
+                id="msgInput"
+                type="text"
+                placeholder="Enter message..."
+                autocomplete="off"
+                spellcheck="false"
+                class="w-full glass-inset rounded-lg pl-2.5 pr-20 py-1.5 text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-400/60 focus:shadow-[0_0_12px_rgba(34,227,255,0.18)] transition"
+              />
+              <span
+                id="inputMetaBadge"
+                class="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[9.5px] font-mono text-slate-400 bg-slate-900/85 px-1.5 py-0.5 rounded border border-cyan-300/10"
+              ></span>
+            </div>
+            <div class="hidden xl:flex items-center gap-1 shrink-0">
+              <button data-preset="" class="preset-btn glass-btn px-1.5 py-1 text-[10px] font-mono rounded-lg cursor-pointer" title="Empty message (FIPS 202 vector)">""</button>
+              <button data-preset="abc" class="preset-btn glass-btn px-1.5 py-1 text-[10px] font-mono rounded-lg cursor-pointer" title="Standard 'abc' vector">abc</button>
+              <button data-preset="Hello, SHA-3!" class="preset-btn glass-btn px-1.5 py-1 text-[10px] font-mono rounded-lg cursor-pointer">Hello</button>
+              <button data-preset="multiblock" class="preset-btn glass-btn px-1.5 py-1 text-[10px] font-mono rounded-lg cursor-pointer text-amber-200/90" title="200-byte multi-block message">200B</button>
+            </div>
+          </div>
+
+          <!-- Variant & XOF Output Bytes -->
+          <div class="flex items-center gap-1.5 shrink-0">
+            <select
+              id="variantSelect"
+              aria-label="SHA-3 Variant"
+              class="glass-inset rounded-lg px-2 py-1.5 text-[11.5px] font-mono text-cyan-200 focus:outline-none focus:border-cyan-400/60 cursor-pointer"
+            >
+              ${variantOptions}
+            </select>
+
+            <div id="xofControl" class="hidden items-center gap-1 glass-inset rounded-lg px-2 py-1 border border-amber-400/30">
+              <label for="xofBytesInput" class="text-[9.5px] font-mono uppercase tracking-wider text-amber-300">XOF B</label>
+              <input
+                id="xofBytesInput"
+                type="number"
+                min="1"
+                max="512"
+                value="32"
+                class="w-12 bg-slate-950/70 border border-amber-400/35 rounded px-1 py-0.5 text-[11px] font-mono text-amber-200 focus:outline-none focus:border-amber-300"
+              />
+              <button data-xof="32" class="xof-preset px-1.5 py-0.5 text-[10px] font-mono rounded bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 cursor-pointer transition">32</button>
+              <button data-xof="64" class="xof-preset px-1.5 py-0.5 text-[10px] font-mono rounded bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 cursor-pointer transition">64</button>
+              <button data-xof="200" class="xof-preset px-1.5 py-0.5 text-[10px] font-mono rounded bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 cursor-pointer transition" title="Multi-block XOF squeeze (> rate)">200</button>
+            </div>
+          </div>
+
+          <!-- Visualization Mode -->
+          <div class="flex items-center glass-inset rounded-xl p-0.5 shrink-0" role="group" aria-label="Visualization mode">
+            <button data-mode="raw" class="mode-btn px-2.5 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer" title="Raw 1600-bit state (Shortcut: 1)">Raw State</button>
+            <button data-mode="avalanche" class="mode-btn px-2.5 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer" title="1-bit message flip XOR diff (Shortcut: 2)">Avalanche</button>
+            <button data-mode="delta" class="mode-btn px-2.5 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer" title="Bit delta vs previous step (Shortcut: 3)">Step Delta</button>
+          </div>
+
+          <!-- Collapse Inspector Drawer Button -->
+          <button
+            id="toggleInspectorBtn"
+            title="Toggle 5×5 Lane Inspector"
+            class="glass-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <rect x="3" y="3" width="18" height="18" rx="3" />
+              <line x1="15" y1="3" x2="15" y2="21" />
+            </svg>
+            <span class="hidden sm:inline">Inspector</span>
+          </button>
+        </div>
+
+        <!-- Input Validation Error (only shown on invalid hex) -->
+        <div id="inputErrorBadge" class="hidden text-[11px] font-mono text-rose-300 bg-rose-950/50 border border-rose-400/30 rounded-lg px-2.5 py-1"></div>
+
+        <!-- Row 2: Digest Output Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 glass-inset rounded-xl px-3 py-1.5 text-xs">
+          <div class="flex items-center gap-2 flex-1 min-w-0">
+            <span id="digestLabelA" class="shrink-0 text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-400/30">Digest</span>
+            <span id="digestLenBadge" class="shrink-0 text-[10px] font-mono text-slate-400">256b</span>
+            <span id="digestOutputA" class="font-mono text-[11px] text-slate-100/95 truncate select-all"></span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span
+              id="verifiedBadge"
+              class="hidden text-[10px] font-mono text-emerald-300 bg-emerald-500/12 border border-emerald-400/35 px-2 py-0.5 rounded-md shadow-[0_0_12px_rgba(52,211,153,0.18)]"
+            ></span>
+            <button id="copyDigestBtn" class="glass-btn px-2.5 py-1 text-[11px] font-medium rounded-lg cursor-pointer">
+              Copy Hex
+            </button>
+          </div>
+        </div>
+          </div>
+        </div>
+
+        <!-- Row 3 (Conditional): Avalanche 1-Bit Message Flip Comparison Strip -->
+        <div
+          id="avalancheRow"
+          class="hidden flex-wrap items-center justify-between gap-2.5 rounded-xl px-3 py-1.5 text-xs bg-rose-950/30 border border-rose-400/25"
+        >
+          <div id="flipControlsWrap" class="flex items-center gap-2 shrink-0">
+            <label for="flipBitInput" class="text-[10.5px] font-mono uppercase tracking-wider text-rose-300">Flip Msg Bit</label>
+            <input
+              id="flipBitInput"
+              type="number"
+              min="0"
+              max="23"
+              value="0"
+              class="w-16 bg-slate-950/80 border border-rose-400/40 rounded-md px-2 py-0.5 text-xs font-mono text-rose-100 focus:outline-none focus:border-rose-300"
+            />
+            <span id="flipBitMetaEl" class="text-[10.5px] font-mono text-amber-200/90 bg-slate-950/60 border border-amber-400/25 px-2 py-0.5 rounded-md"></span>
+          </div>
+
+          <div id="flipEmptyNotice" class="hidden text-[11px] font-mono text-amber-300">
+            Empty input has 0 message bits — enter ≥ 1 byte to compare a valid 1-bit message flip.
+          </div>
+
+          <div class="flex items-center gap-2 flex-1 min-w-[200px]">
+            <span class="shrink-0 text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-400/35">Digest B</span>
+            <span id="digestOutputB" class="font-mono text-[11px] text-rose-200/90 truncate select-all"></span>
+            <span id="digestDiffBadge" class="shrink-0 text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 border border-rose-400/35"></span>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.msgInput = this.root.querySelector('#msgInput')!;
+    this.encodingBtns = this.root.querySelectorAll('.enc-btn');
+    this.inputMetaBadge = this.root.querySelector('#inputMetaBadge')!;
+    this.inputErrorBadge = this.root.querySelector('#inputErrorBadge')!;
+    this.variantSelect = this.root.querySelector('#variantSelect')!;
+    this.xofControl = this.root.querySelector('#xofControl')!;
+    this.xofBytesInput = this.root.querySelector('#xofBytesInput')!;
+    this.modeBtns = this.root.querySelectorAll('.mode-btn');
+    this.toggleInspectorBtn = this.root.querySelector('#toggleInspectorBtn')!;
+
+    this.digestLabelA = this.root.querySelector('#digestLabelA')!;
+    this.digestLenBadge = this.root.querySelector('#digestLenBadge')!;
+    this.digestOutputA = this.root.querySelector('#digestOutputA')!;
+    this.verifiedBadge = this.root.querySelector('#verifiedBadge')!;
+
+    this.avalancheRow = this.root.querySelector('#avalancheRow')!;
+    this.flipBitInput = this.root.querySelector('#flipBitInput')!;
+    this.flipBitMetaEl = this.root.querySelector('#flipBitMetaEl')!;
+    this.flipEmptyNotice = this.root.querySelector('#flipEmptyNotice')!;
+    this.flipControlsWrap = this.root.querySelector('#flipControlsWrap')!;
+    this.digestOutputB = this.root.querySelector('#digestOutputB')!;
+    this.digestDiffBadge = this.root.querySelector('#digestDiffBadge')!;
+  }
+
+  private bindEvents(): void {
+    this.msgInput.addEventListener('input', () => {
+      this.store.setMessage(this.msgInput.value);
+    });
+
+    this.encodingBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const enc = btn.dataset.encoding as InputEncoding;
+        this.store.setInputEncoding(enc);
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.preset ?? '';
+        this.store.setInputEncoding('utf8');
+        const nextMsg = key === 'multiblock' ? MULTIBLOCK_SAMPLE : key;
+        this.store.setMessage(nextMsg);
+      });
+    });
+
+    this.variantSelect.addEventListener('change', () => {
+      this.store.setVariant(this.variantSelect.value as VariantId);
+    });
+
+    this.xofBytesInput.addEventListener('input', () => {
+      const val = parseInt(this.xofBytesInput.value || '32', 10);
+      if (!Number.isNaN(val)) {
+        this.store.setXofOutBytes(val);
+      }
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('.xof-preset').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.store.setXofOutBytes(parseInt(btn.dataset.xof ?? '32', 10));
+      });
+    });
+
+    this.modeBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.store.setMode(btn.dataset.mode as VisualizationMode);
+      });
+    });
+
+    this.flipBitInput.addEventListener('input', () => {
+      const val = parseInt(this.flipBitInput.value || '0', 10);
+      if (!Number.isNaN(val)) {
+        this.store.setFlipBit(val);
+      }
+    });
+
+    this.root.querySelector('#copyDigestBtn')!.addEventListener('click', () => {
+      this.onCopy(this.store.getState().resultA.digest, 'Digest copied to clipboard');
+    });
+
+    this.toggleInspectorBtn.addEventListener('click', () => {
+      this.store.toggleInspector();
+    });
+  }
+
+  private sync(): void {
+    const s = this.store.getState();
+    const cfg = VARIANTS[s.variant];
+
+    if (this.msgInput.value !== s.message) {
+      this.msgInput.value = s.message;
+    }
+    this.msgInput.placeholder =
+      s.inputEncoding === 'hex' ? 'Enter hex bytes (e.g. 616263)...' : 'Enter UTF-8 message...';
+
+    this.encodingBtns.forEach((btn) => {
+      const active = btn.dataset.encoding === s.inputEncoding;
+      btn.className = active
+        ? 'enc-btn px-2 py-1 text-[10px] font-mono rounded-md transition cursor-pointer bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
+        : 'enc-btn px-2 py-1 text-[10px] font-mono rounded-md transition cursor-pointer text-slate-400 hover:text-slate-200 border border-transparent';
+    });
+
+    const blkLabel = s.resultA.absorbBlocks > 1 ? `${s.resultA.absorbBlocks} blks` : '1 blk';
+    this.inputMetaBadge.textContent = `${s.msgBytes.length} B · ${blkLabel}`;
+
+    if (s.inputError) {
+      this.inputErrorBadge.textContent = s.inputError;
+      this.inputErrorBadge.classList.remove('hidden');
+    } else {
+      this.inputErrorBadge.classList.add('hidden');
+    }
+
+    this.variantSelect.value = s.variant;
+
+    // XOF controls
+    this.xofControl.classList.toggle('hidden', !cfg.isXof);
+    this.xofControl.classList.toggle('flex', cfg.isXof);
+    if (cfg.isXof && document.activeElement !== this.xofBytesInput) {
+      this.xofBytesInput.value = String(s.resultA.outBytes);
+    }
+
+    // Mode buttons
+    this.modeBtns.forEach((btn) => {
+      const active = btn.dataset.mode === s.mode;
+      let activeClass = 'glass-btn-active-cyan';
+      if (btn.dataset.mode === 'avalanche') {
+        activeClass = 'bg-rose-500/20 text-rose-200 border border-rose-400/45 shadow-[0_0_14px_rgba(251,113,133,0.2)]';
+      } else if (btn.dataset.mode === 'delta') {
+        activeClass = 'bg-teal-500/20 text-teal-200 border border-teal-400/45 shadow-[0_0_14px_rgba(45,212,191,0.2)]';
+      }
+      btn.className = active
+        ? `mode-btn px-2.5 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer ${activeClass}`
+        : 'mode-btn px-2.5 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer text-slate-400 hover:text-slate-200 border border-transparent';
+    });
+
+    // Inspector toggle styling
+    this.toggleInspectorBtn.classList.toggle('glass-btn-active-cyan', s.inspectorOpen);
+
+    // Digest A
+    const isAval = s.mode === 'avalanche';
+    this.digestLabelA.textContent = isAval ? 'Digest A' : 'Digest';
+    const sqInfo =
+      s.resultA.squeezeBlocks > 1 ? ` · ${s.resultA.squeezeBlocks} sq` : '';
+    this.digestLenBadge.textContent = `${s.resultA.outBytes * 8}b${sqInfo}`;
+    this.digestOutputA.textContent = s.resultA.digest;
+
+    if (s.verifiedVectorLabel) {
+      this.verifiedBadge.textContent = `✓ ${s.verifiedVectorLabel}`;
+      this.verifiedBadge.classList.remove('hidden');
+    } else {
+      this.verifiedBadge.classList.add('hidden');
+    }
+
+    // Avalanche comparison strip
+    this.avalancheRow.classList.toggle('hidden', !isAval);
+    this.avalancheRow.classList.toggle('flex', isAval);
+
+    if (isAval) {
+      const maxBit = Math.max(0, s.msgBytes.length * 8 - 1);
+      this.flipBitInput.max = String(maxBit);
+      if (document.activeElement !== this.flipBitInput) {
+        this.flipBitInput.value = String(s.flipBit);
+      }
+      this.flipBitInput.disabled = !s.canAvalancheFlip;
+
+      this.flipControlsWrap.classList.toggle('hidden', !s.canAvalancheFlip);
+      this.flipControlsWrap.classList.toggle('flex', s.canAvalancheFlip);
+      this.flipEmptyNotice.classList.toggle('hidden', s.canAvalancheFlip);
+
+      const meta = this.store.getFlipBitMeta();
+      if (meta) {
+        const origHex = meta.origByte.toString(16).padStart(2, '0');
+        const flipHex = meta.flippedByte.toString(16).padStart(2, '0');
+        this.flipBitMetaEl.textContent = `B[${meta.byteIdx}]·b${meta.bitInByte}: 0x${origHex} → 0x${flipHex}`;
+      }
+
+      this.digestOutputB.textContent = s.resultB.digest;
+      const totalOutBits = s.resultA.outBytes * 8;
+      const pct = totalOutBits > 0 ? ((s.digestDiffBits / totalOutBits) * 100).toFixed(1) : '0.0';
+      this.digestDiffBadge.textContent = `Δ ${s.digestDiffBits}/${totalOutBits} bits (${pct}%)`;
+    }
+  }
+}

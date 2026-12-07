@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SHA-3 (FIPS 202) Keccak-f[1600] 3D Voxel Prism &amp; 5×5 Lane Inspector</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="h-screen w-screen overflow-hidden select-none bg-[#040811] text-slate-100 antialiased">
+    <!-- Ambient cinematic cyan & amber atmospheric backdrop glow -->
+    <div class="ambient-bg" aria-hidden="true">
+      <div class="ambient-orb ambient-orb-cyan"></div>
+      <div class="ambient-orb ambient-orb-amber"></div>
+    </div>
+
+    <div id="app" class="relative z-10 h-full w-full flex flex-col p-2.5 gap-2.5">
+      <header id="topBarMount" class="shrink-0 z-30"></header>
+
+      <main class="flex-1 flex flex-col lg:flex-row gap-2.5 min-h-0 overflow-hidden">
+        <!-- 3D Voxel Prism Viewport -->
+        <section
+          id="viewportPane"
+          class="relative flex-1 min-h-[42vh] lg:min-h-0 rounded-2xl overflow-hidden border border-cyan-300/15 bg-[#040811]/70 shadow-[0_16px_50px_rgba(0,0,0,0.65)]"
+        >
+          <div id="threeContainer" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+          <div id="sceneOverlayMount" class="pointer-events-none absolute inset-0 z-10"></div>
+        </section>
+
+        <!-- Glassmorphic 5x5 Lane Inspector Drawer -->
+        <aside
+          id="inspectorMount"
+          class="w-full lg:w-[440px] xl:w-[480px] shrink-0 min-h-0 flex flex-col transition-all duration-300"
+        ></aside>
+      </main>
+
+      <footer id="timelineMount" class="shrink-0 z-30"></footer>
+    </div>
+
+    <!-- Floating Glass Toast -->
+    <div
+      id="toast"
+      role="status"
+      aria-live="polite"
+      class="fixed bottom-20 right-5 glass-pill px-3.5 py-2 rounded-xl text-xs font-medium text-cyan-200 border border-cyan-400/35 shadow-[0_8px_30px_rgba(34,211,238,0.22)] opacity-0 translate-y-2 pointer-events-none transition-all duration-200 z-50"
+    >
+      Copied to clipboard
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

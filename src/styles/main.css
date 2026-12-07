@@ -1,0 +1,208 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --bg-obsidian: #040811;
+    --cyan-glow: #22e3ff;
+    --amber-glow: #ffaa22;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bg-obsidian);
+    color: #e6f0fa;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Cinematic Ambient Glow Backdrop */
+.ambient-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 45%, #071122 0%, #040811 68%, #02050b 100%);
+}
+
+.ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(120px);
+  opacity: 0.24;
+  will-change: transform;
+}
+
+.ambient-orb-cyan {
+  width: 540px;
+  height: 540px;
+  top: -160px;
+  left: -120px;
+  background: radial-gradient(circle, rgba(34, 227, 255, 0.55), transparent 70%);
+}
+
+.ambient-orb-amber {
+  width: 520px;
+  height: 520px;
+  bottom: -180px;
+  right: -100px;
+  background: radial-gradient(circle, rgba(255, 170, 34, 0.42), transparent 70%);
+}
+
+/* Frosted Glassmorphic Surfaces */
+.glass-panel {
+  background: linear-gradient(155deg, rgba(13, 24, 43, 0.72) 0%, rgba(7, 13, 26, 0.82) 100%);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border: 1px solid rgba(148, 226, 255, 0.13);
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 24px rgba(34, 227, 255, 0.025);
+}
+
+.glass-pill {
+  background: linear-gradient(160deg, rgba(12, 22, 40, 0.74), rgba(6, 12, 24, 0.84));
+  backdrop-filter: blur(16px) saturate(145%);
+  -webkit-backdrop-filter: blur(16px) saturate(145%);
+  border: 1px solid rgba(148, 226, 255, 0.15);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.glass-inset {
+  background: rgba(4, 9, 19, 0.62);
+  border: 1px solid rgba(148, 226, 255, 0.11);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.glass-btn {
+  background: rgba(16, 29, 52, 0.56);
+  border: 1px solid rgba(148, 226, 255, 0.14);
+  color: #cbd5e1;
+  transition: all 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.glass-btn:hover {
+  background: rgba(25, 45, 78, 0.78);
+  border-color: rgba(56, 232, 255, 0.35);
+  color: #f8fafc;
+}
+
+.glass-btn-active-cyan {
+  background: linear-gradient(135deg, rgba(34, 227, 255, 0.22), rgba(14, 165, 233, 0.14));
+  border-color: rgba(34, 227, 255, 0.48);
+  color: #67e8f9;
+  box-shadow: 0 0 14px rgba(34, 227, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.glass-btn-active-amber {
+  background: linear-gradient(135deg, rgba(255, 170, 34, 0.22), rgba(217, 119, 6, 0.14));
+  border-color: rgba(255, 170, 34, 0.5);
+  color: #fcd34d;
+  box-shadow: 0 0 14px rgba(255, 170, 34, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* Lane Inspector Tiles */
+.lane-cell {
+  background: linear-gradient(160deg, rgba(14, 25, 45, 0.66), rgba(8, 15, 29, 0.76));
+  border: 1px solid rgba(148, 226, 255, 0.1);
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    box-shadow 0.16s ease,
+    transform 0.16s ease;
+}
+
+.lane-cell:hover,
+.lane-cell.hovered {
+  border-color: rgba(148, 226, 255, 0.34);
+  background: linear-gradient(160deg, rgba(22, 38, 66, 0.8), rgba(11, 21, 39, 0.86));
+  transform: translateY(-1px);
+}
+
+.lane-cell.selected {
+  border-color: rgba(56, 232, 255, 0.75) !important;
+  background: linear-gradient(160deg, rgba(16, 48, 76, 0.75), rgba(8, 24, 44, 0.88)) !important;
+  box-shadow:
+    0 0 0 1px rgba(56, 232, 255, 0.45),
+    0 0 18px rgba(34, 227, 255, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.lane-cell.squeezed {
+  border-color: rgba(165, 243, 252, 0.55);
+  box-shadow: 0 0 14px rgba(103, 232, 249, 0.22);
+}
+
+/* Sleek Custom Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(6, 12, 24, 0.5);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.24);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.45);
+}
+
+/* Cinematic Range Sliders */
+input[type='range'].timeline-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].timeline-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, rgba(34, 227, 255, 0.28), rgba(255, 170, 34, 0.26));
+  border: 1px solid rgba(148, 226, 255, 0.14);
+}
+
+input[type='range'].timeline-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #e0fcff, #22e3ff 65%, #0891b2);
+  border: 2px solid #040811;
+  margin-top: -5px;
+  box-shadow: 0 0 12px rgba(34, 227, 255, 0.85);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+input[type='range'].timeline-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.22);
+  box-shadow: 0 0 18px rgba(34, 227, 255, 1);
+}
+
+/* Inspector collapsed state */
+.inspector-collapsed {
+  width: 0 !important;
+  min-width: 0 !important;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  margin-left: -10px;
+}
