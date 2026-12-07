@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { FIPS202_VECTORS, VARIANTS } from './constants';
+import { FIPS202_VECTORS, VARIANT_ORDER, VARIANTS } from './constants';
 import {
   bytesToHex,
   flipMessageBit,
   laneToHex,
+  matchKnownTestVector,
   padMessage,
   parseHexInput,
   runKeccak,
-  verifyFipsVector,
 } from './keccak';
+import { crossCheckWithNoble } from './reference';
 
 const enc = new TextEncoder();
 
@@ -19,7 +20,10 @@ describe('FIPS 202 SHA-3 & SHAKE Engine', () => {
       expect(error).toBeNull();
       const res = runKeccak(bytes, vec.variant, vec.outBytes);
       expect(res.digest).toBe(vec.expectedHex);
-      expect(verifyFipsVector(vec.variant, bytes, vec.outBytes, res.digest)).not.toBeNull();
+      expect(matchKnownTestVector(vec.variant, bytes, vec.outBytes, res.digest)).toBe(
+        vec.inputLabel
+      );
+      expect(crossCheckWithNoble(bytes, vec.variant, vec.outBytes, res.digest).matches).toBe(true);
     }
   });
 
@@ -92,6 +96,23 @@ describe('FIPS 202 SHA-3 & SHAKE Engine', () => {
     // Capacity lanes (9..24) must remain 0 on first absorb before permutation
     for (let i = 9; i < 25; i++) {
       expect(laneToHex(firstAbsorb.state[i]!)).toBe('0000000000000000');
+    }
+  });
+
+  it('matches independent @noble/hashes/sha3 output across boundary lengths and XOF sizes', () => {
+    const lengths = [0, 1, 71, 72, 73, 103, 104, 135, 136, 137, 167, 168, 169, 300];
+    for (const variant of VARIANT_ORDER) {
+      const cfg = VARIANTS[variant];
+      for (const len of lengths) {
+        const msg = new Uint8Array(len);
+        for (let i = 0; i < len; i++) msg[i] = (i * 31 + 7) & 0xff;
+        const outSizes = cfg.isXof ? [1, 32, 64, 136, 168, 200] : [cfg.defaultOutBytes];
+        for (const outBytes of outSizes) {
+          const res = runKeccak(msg, variant, outBytes);
+          const check = crossCheckWithNoble(msg, variant, outBytes, res.digest);
+          expect(check.matches).toBe(true);
+        }
+      }
     }
   });
 });

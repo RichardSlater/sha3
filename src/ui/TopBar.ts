@@ -23,7 +23,7 @@ export class TopBar {
   private digestLabelA!: HTMLElement;
   private digestLenBadge!: HTMLElement;
   private digestOutputA!: HTMLElement;
-  private verifiedBadge!: HTMLElement;
+  private referenceBadge!: HTMLElement;
 
   private avalancheRow!: HTMLElement;
   private flipBitInput!: HTMLInputElement;
@@ -186,8 +186,9 @@ export class TopBar {
           </div>
           <div class="flex items-center gap-2 shrink-0">
             <span
-              id="verifiedBadge"
-              class="hidden text-[10px] font-mono text-emerald-300 bg-emerald-500/12 border border-emerald-400/35 px-2 py-0.5 rounded-md shadow-[0_0_12px_rgba(52,211,153,0.18)]"
+              id="referenceBadge"
+              title="Output cross-checked live against @noble/hashes/sha3. Educational simulation — not a NIST/FIPS-validated cryptographic module."
+              class="hidden text-[10px] font-mono px-2 py-0.5 rounded-md cursor-help"
             ></span>
             <button id="copyDigestBtn" class="glass-btn px-2.5 py-1 text-[11px] font-medium rounded-lg cursor-pointer">
               Copy Hex
@@ -241,7 +242,7 @@ export class TopBar {
     this.digestLabelA = this.root.querySelector('#digestLabelA')!;
     this.digestLenBadge = this.root.querySelector('#digestLenBadge')!;
     this.digestOutputA = this.root.querySelector('#digestOutputA')!;
-    this.verifiedBadge = this.root.querySelector('#verifiedBadge')!;
+    this.referenceBadge = this.root.querySelector('#referenceBadge')!;
 
     this.avalancheRow = this.root.querySelector('#avalancheRow')!;
     this.flipBitInput = this.root.querySelector('#flipBitInput')!;
@@ -373,11 +374,17 @@ export class TopBar {
     this.digestLenBadge.textContent = `${s.resultA.outBytes * 8}b${sqInfo}`;
     this.digestOutputA.textContent = s.resultA.digest;
 
-    if (s.verifiedVectorLabel) {
-      this.verifiedBadge.textContent = `✓ ${s.verifiedVectorLabel}`;
-      this.verifiedBadge.classList.remove('hidden');
+    if (s.inputError) {
+      this.referenceBadge.classList.add('hidden');
+    } else if (s.referenceMatches) {
+      const katSuffix = s.knownTestVectorLabel ? ` · KAT ${s.knownTestVectorLabel}` : '';
+      this.referenceBadge.textContent = `✓ Matches @noble/hashes${katSuffix}`;
+      this.referenceBadge.className =
+        'text-[10px] font-mono text-emerald-300 bg-emerald-500/12 border border-emerald-400/35 px-2 py-0.5 rounded-md shadow-[0_0_12px_rgba(52,211,153,0.18)] cursor-help';
     } else {
-      this.verifiedBadge.classList.add('hidden');
+      this.referenceBadge.textContent = '✗ Mismatch vs @noble/hashes';
+      this.referenceBadge.className =
+        'text-[10px] font-mono text-rose-300 bg-rose-500/15 border border-rose-400/40 px-2 py-0.5 rounded-md cursor-help';
     }
 
     // Avalanche comparison strip

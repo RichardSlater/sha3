@@ -2,10 +2,11 @@ import { VARIANTS } from '../crypto/constants';
 import {
   countDigestDiffBits,
   flipMessageBit,
+  matchKnownTestVector,
   parseHexInput,
   runKeccak,
-  verifyFipsVector,
 } from '../crypto/keccak';
+import { crossCheckWithNoble } from '../crypto/reference';
 import type {
   InputEncoding,
   KeccakResult,
@@ -36,7 +37,8 @@ export interface AppState {
   canAvalancheFlip: boolean;
   resultA: KeccakResult;
   resultB: KeccakResult;
-  verifiedVectorLabel: string | null;
+  referenceMatches: boolean;
+  knownTestVectorLabel: string | null;
   digestDiffBits: number;
   currentStep: number;
   prevStep: number;
@@ -79,7 +81,13 @@ export class AppStore {
       canAvalancheFlip: true,
       resultA: initialA,
       resultB: initialB,
-      verifiedVectorLabel: verifyFipsVector(
+      referenceMatches: crossCheckWithNoble(
+        initialBytes,
+        'SHA3-256',
+        initialA.outBytes,
+        initialA.digest
+      ).matches,
+      knownTestVectorLabel: matchKnownTestVector(
         'SHA3-256',
         initialBytes,
         initialA.outBytes,
@@ -200,9 +208,14 @@ export class AppStore {
       canAvalancheFlip,
       resultA,
       resultB,
-      verifiedVectorLabel:
+      referenceMatches:
         inputError === null
-          ? verifyFipsVector(this.state.variant, msgBytes, resultA.outBytes, resultA.digest)
+          ? crossCheckWithNoble(msgBytes, this.state.variant, resultA.outBytes, resultA.digest)
+              .matches
+          : false,
+      knownTestVectorLabel:
+        inputError === null
+          ? matchKnownTestVector(this.state.variant, msgBytes, resultA.outBytes, resultA.digest)
           : null,
       digestDiffBits: countDigestDiffBits(resultA.digest, resultB.digest),
       currentStep: clampedStep,

@@ -83,7 +83,7 @@ export function countDigestDiffBits(hexA: string, hexB: string): number {
   return diff;
 }
 
-export function verifyFipsVector(
+export function matchKnownTestVector(
   variant: VariantId,
   msgBytes: Uint8Array,
   outBytes: number,
@@ -97,7 +97,7 @@ export function verifyFipsVector(
       vec.outBytes === outBytes &&
       vec.expectedHex === digestHex
     ) {
-      return `FIPS 202 Verified (${vec.inputLabel})`;
+      return vec.inputLabel;
     }
   }
   return null;

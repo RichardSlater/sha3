@@ -7,6 +7,9 @@
 
 An interactive 3D visualizer and cryptographic inspector for the **NIST FIPS 202 SHA-3 & SHAKE** family (`Keccak-f[1600]`), built with **TypeScript**, **Vite**, **Three.js**, and **Tailwind CSS v4**.
 
+> [!NOTE]
+> **Educational Simulation:** This project is an interactive visualization of the FIPS 202 specification and is **not** a NIST/FIPS-validated cryptographic module. Do not use its custom visualization engine for production security. Digest outputs are cross-checked live in the browser against [`@noble/hashes/sha3`](https://github.com/paulmillr/noble-hashes).
+
 Inspect every bit of the 1600-bit (`5 × 5 × 64`) sponge state as messages are padded, absorbed across rate blocks, permuted through all 24 rounds (`θ`, `ρ`, `π`, `χ`, `ι`), and squeezed into fixed or extendable-output (XOF) digests.
 
 ---
@@ -17,7 +20,7 @@ Inspect every bit of the 1600-bit (`5 × 5 × 64`) sponge state as messages are 
   - Supports all 6 standard variants: `SHA3-224`, `SHA3-256`, `SHA3-384`, `SHA3-512`, `SHAKE128`, and `SHAKE256`.
   - Full `pad10*1` + domain-separation padding (`0x06` for SHA-3, `0x1F` for SHAKE) with boundary-accurate handling.
   - Multi-block message absorption and **true multi-block XOF squeezing** for `SHAKE128` / `SHAKE256` (configurable `1–512` output bytes; strictly reads from Rate lanes and re-applies `Keccak-f[1600]` between squeeze blocks).
-  - Built-in live NIST FIPS 202 test-vector verification across all 6 variants.
+  - Live in-browser output cross-checking against [`@noble/hashes/sha3`](https://github.com/paulmillr/noble-hashes) on every input and XOF length, plus known-answer test (KAT) matching for published NIST test vectors.
 - **3D Voxel Prism (`5 × 5 × 64`):**
   - Renders all 1,600 state bits via `THREE.InstancedMesh` with directional faceted shading, beveled cube seams, per-instance HDR self-emission (`aGlow`), `HalfFloatType` `UnrealBloomPass`, and subtle radial chromatic aberration (toggleable via **Bloom + CA**).
   - Smooth continuous forward and backward step animations: modular Z-rotation with wrap-seam tapering for `ρ`, HSL color-blended arched lane permutations for `π`, and choreographed diffusion/injection waves for `θ`, `χ`, `ι`, `Absorb`, and `Squeeze`.
@@ -100,7 +103,8 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 │   │   ├── types.ts             # Variant, Snapshot, and KeccakResult types
 │   │   ├── constants.ts         # Variant params, FIPS 202 ρ offsets, RC[0..23], NIST vectors
 │   │   ├── keccak.ts            # Pure FIPS 202 sponge & Keccak-f[1600] engine
-│   │   └── keccak.test.ts       # Vitest suite (all 6 variants, padding, multi-block, XOF)
+│   │   ├── reference.ts         # Live independent cross-check via @noble/hashes/sha3
+│   │   └── keccak.test.ts       # Vitest suite (NIST KATs, padding, multi-block, @noble/hashes cross-check)
 │   ├── state/
 │   │   └── store.ts             # Typed topic-based reactive AppStore
 │   ├── scene/
@@ -129,6 +133,7 @@ The unit test suite ([src/crypto/keccak.test.ts](src/crypto/keccak.test.ts)) ver
 - `pad10*1` block boundary cases (`rateBytes - 1`, `rateBytes`, and `rateBytes + 1`).
 - Multi-block XOF squeezing (`SHAKE128` at 200 bytes and `SHAKE256` at 160 bytes) against OpenSSL reference outputs.
 - Message-only 1-bit flipping for Avalanche mode without mutating domain separation or padding bytes.
+- Live cross-check against `@noble/hashes/sha3` across all 6 variants, 14 message boundary lengths (`0`–`300` bytes), and multi-block XOF output lengths (`1`–`200` bytes).
 - Multi-block absorption snapshot integrity and Capacity-lane isolation.
 
 ---
