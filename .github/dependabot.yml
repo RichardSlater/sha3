@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # Keep npm / pnpm dependencies up to date
+  # Group all npm / pnpm version & security updates into single PRs
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
@@ -8,22 +8,24 @@ updates:
       day: "monday"
       time: "09:00"
       timezone: "UTC"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(deps)"
     groups:
-      dev-minor-patch:
-        dependency-type: "development"
+      all-npm-updates:
+        applies-to: version-updates
+        patterns:
+          - "*"
         update-types:
+          - "major"
           - "minor"
           - "patch"
-      prod-minor-patch:
-        dependency-type: "production"
-        update-types:
-          - "minor"
-          - "patch"
+      all-npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
 
-  # Keep GitHub Actions workflows up to date
+  # Group all GitHub Actions updates into a single PR
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
@@ -34,3 +36,11 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(ci)"
+    groups:
+      all-github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "major"
+          - "minor"
+          - "patch"
