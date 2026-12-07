@@ -3,7 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "license": "Apache-2.0",
   "description": "Interactive NIST FIPS 202 SHA-3 & SHAKE Keccak-f[1600] 3D Voxel Prism & 5x5 Lane Inspector",
+  "homepage": "https://richardslater.github.io/sha3/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RichardSlater/sha3.git"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

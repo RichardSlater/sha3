@@ -1,6 +1,9 @@
 # SHA-3 (FIPS 202) — 3D Voxel Prism & 5×5 Lane Inspector
 
-[![CI](https://github.com/RichardSlater/sha3/actions/workflows/ci.yml/badge.svg)](https://github.com/RichardSlater/sha3/actions/workflows/ci.yml)
+[![CI & Pages](https://github.com/RichardSlater/sha3/actions/workflows/ci.yml/badge.svg)](https://github.com/RichardSlater/sha3/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
+**Live Demo:** [https://richardslater.github.io/sha3/](https://richardslater.github.io/sha3/) · **Source:** [github.com/RichardSlater/sha3](https://github.com/RichardSlater/sha3)
 
 An interactive 3D visualizer and cryptographic inspector for the **NIST FIPS 202 SHA-3 & SHAKE** family (`Keccak-f[1600]`), built with **TypeScript**, **Vite**, **Three.js**, and **Tailwind CSS v4**.
 
@@ -127,3 +130,9 @@ The unit test suite ([src/crypto/keccak.test.ts](src/crypto/keccak.test.ts)) ver
 - Multi-block XOF squeezing (`SHAKE128` at 200 bytes and `SHAKE256` at 160 bytes) against OpenSSL reference outputs.
 - Message-only 1-bit flipping for Avalanche mode without mutating domain separation or padding bytes.
 - Multi-block absorption snapshot integrity and Capacity-lane isolation.
+
+---
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
