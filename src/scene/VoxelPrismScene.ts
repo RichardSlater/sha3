@@ -542,7 +542,7 @@ export class VoxelPrismScene {
 
     if (isSpatialStep && s.mode !== 'delta') {
       this.animKind = activeOpSnap.type as 'rho' | 'pi';
-      this.animDuration = activeOpSnap.type === 'pi' ? 520 : 480;
+      this.animDuration = activeOpSnap.type === 'rho' ? 860 : 540;
     } else {
       this.animKind = 'crossfade';
       this.animDuration =
@@ -775,10 +775,32 @@ export class VoxelPrismScene {
         const valFrom = stateFrom[laneIdx]!;
         const valTo = stateTo[laneIdx]!;
 
+        // Precompute outward orbital rail coordinates outside the cuboid for Rho wrap-around
+        let railPx = px;
+        let railPy = py;
+        if (isRhoSpatial && rotOffset > 0) {
+          let ox = x - 2;
+          let oy = 2 - y;
+          if (ox === 0 && oy === 0) {
+            ox = 0.22;
+            oy = 1.0;
+          }
+          const olen = Math.hypot(ox, oy);
+          const ux = ox / olen;
+          const uy = oy / olen;
+          const halfXY = (5 * SPACING_XY) / 2 + 0.25;
+          const boxWall = halfXY / Math.max(Math.abs(ux), Math.abs(uy));
+          const railRadius = boxWall + 1.05 + (laneIdx % 3) * 0.32;
+          railPx = ux * railRadius;
+          railPy = uy * railRadius;
+        }
+
         for (let z = 0; z < 64; z++) {
           const onFrom = ((valFrom >> BigInt(z)) & 1n) === 1n;
           const onTo = ((valTo >> BigInt(z)) & 1n) === 1n;
 
+          let vx = px;
+          let vy = py;
           let pz = bitPosZ(z) + zArcLift;
           let finalScale: number;
           let finalGlow: number;
@@ -825,11 +847,10 @@ export class VoxelPrismScene {
             }
           } else if (isRhoSpatial) {
             const signedShift = this.animDirection === 1 ? rotOffset : -rotOffset;
-            const rawZ = z + signedShift * ease;
-            const wrappedZ = ((rawZ % 64) + 64) % 64;
-            pz = bitPosZ(wrappedZ);
+            const rawEndZ = z + signedShift;
+            const dstZ = ((rawEndZ % 64) + 64) % 64;
+            const wraps = rotOffset > 0 && (rawEndZ >= 64 || rawEndZ < 0);
 
-            const dstZ = (((z + signedShift) % 64) + 64) % 64;
             this.computeVoxelVisual(
               this.colorA,
               this.visualA,
@@ -857,26 +878,78 @@ export class VoxelPrismScene {
               s.zSliceIndex
             );
 
-            if (onFrom && isRate !== dstIsRate) {
-              // HSL interpolation keeps full jewel-toned saturation across Rate <-> Capacity transitions
-              this.colorOut.copy(this.colorA).lerpHSL(this.colorB, ease);
-            } else {
-              this.colorOut.copy(this.colorA).lerp(this.colorB, ease);
-            }
+            this.colorOut.copy(this.colorA).lerp(this.colorB, ease);
             finalScale = this.visualA.scale + (this.visualB.scale - this.visualA.scale) * ease;
             finalGlow = this.visualA.glow + (this.visualB.glow - this.visualA.glow) * ease;
 
-            if (rotOffset > 0) {
-              const nearEdge = Math.min(wrappedZ, 63 - wrappedZ);
-              const isCrossing =
-                (this.animDirection === 1 && rawZ >= 62.5) ||
-                (this.animDirection === -1 && rawZ <= 0.5);
-              if (isCrossing && nearEdge < 1.4) {
-                const portalFactor = clamp01(nearEdge / 1.4);
-                finalScale *= 0.25 + 0.75 * portalFactor;
+            if (!wraps) {
+              // Non-wrapping bit: slides cleanly along its lane inside the cuboid
+              pz = bitPosZ(z + signedShift * ease);
+              if (onFrom && rotOffset > 0) {
+                finalGlow += Math.sin(ease * Math.PI) * (GLOW_LEVEL.rotTransitBonus * 0.55);
               }
-              if (onFrom) {
-                finalGlow += Math.sin(ease * Math.PI) * GLOW_LEVEL.rotTransitBonus;
+            } else if (onFrom) {
+              // Active wrapping bit: exits one end of the prism, arcs outside around the cuboid, and re-enters the opposite end
+              const forward = this.animDirection === 1;
+              const zStart = bitPosZ(z);
+              const zEnd = bitPosZ(dstZ);
+              const exitEdge = bitPosZ(forward ? 63.5 : -0.5);
+              const entryEdge = bitPosZ(forward ? -0.5 : 63.5);
+              const capSign = forward ? 1 : -1;
+              const capRadius = 1.5;
+
+              const len1 = Math.max(0.25, Math.abs(exitEdge - zStart));
+              const radialDist = Math.hypot(railPx - px, railPy - py);
+              const len2 = (Math.abs(exitEdge - entryEdge) + 2 * capRadius + 2 * radialDist) * 0.52;
+              const len3 = Math.max(0.25, Math.abs(zEnd - entryEdge));
+              const totalLen = len1 + len2 + len3;
+              const f1 = len1 / totalLen;
+              const f2 = (len1 + len2) / totalLen;
+
+              if (ease < f1) {
+                const u = ease / f1;
+                pz = zStart + (exitEdge - zStart) * u;
+              } else if (ease < f2) {
+                const u = (ease - f1) / (f2 - f1);
+                const exitOuter = exitEdge + capSign * capRadius;
+                const entryOuter = entryEdge - capSign * capRadius;
+
+                if (u < 0.18) {
+                  const a = u / 0.18;
+                  const radial = 1 - Math.cos(a * Math.PI * 0.5);
+                  vx = px + (railPx - px) * radial;
+                  vy = py + (railPy - py) * radial;
+                  pz = exitEdge + capSign * capRadius * Math.sin(a * Math.PI * 0.5);
+                } else if (u < 0.82) {
+                  const b = (u - 0.18) / 0.64;
+                  const bow = 1 + 0.14 * Math.sin(b * Math.PI);
+                  vx = px + (railPx - px) * bow;
+                  vy = py + (railPy - py) * bow;
+                  pz = exitOuter + (entryOuter - exitOuter) * b;
+                } else {
+                  const c = (u - 0.82) / 0.18;
+                  const radial = Math.cos(c * Math.PI * 0.5);
+                  vx = px + (railPx - px) * radial;
+                  vy = py + (railPy - py) * radial;
+                  pz = entryEdge - capSign * capRadius * Math.cos(c * Math.PI * 0.5);
+                }
+
+                // Luminous surge while orbiting outside the cuboid
+                const orbitArc = Math.sin(u * Math.PI);
+                finalGlow += orbitArc * (GLOW_LEVEL.rotTransitBonus + 0.42);
+                finalScale *= 1 + orbitArc * 0.1;
+              } else {
+                const u = (ease - f2) / Math.max(0.0001, 1 - f2);
+                pz = entryEdge + (zEnd - entryEdge) * u;
+              }
+            } else {
+              // Dormant zero-bit stays discreetly inside the lane so outer arcs highlight live 1-bits
+              const rawZ = z + signedShift * ease;
+              const wrappedZ = ((rawZ % 64) + 64) % 64;
+              pz = bitPosZ(wrappedZ);
+              const nearEdge = Math.min(wrappedZ, 63 - wrappedZ);
+              if (nearEdge < 1.5) {
+                finalScale *= 0.2 + 0.8 * clamp01(nearEdge / 1.5);
               }
             }
           } else if (isCrossfade) {
@@ -1000,7 +1073,7 @@ export class VoxelPrismScene {
           this.currGlows[instanceIdx] = finalGlow;
           this.glowArray[instanceIdx] = finalGlow;
 
-          this.dummy.position.set(px, py, pz);
+          this.dummy.position.set(vx, vy, pz);
           this.dummy.scale.set(finalScale, finalScale, finalScale);
           this.dummy.updateMatrix();
           this.voxelMesh.setMatrixAt(instanceIdx, this.dummy.matrix);
@@ -1088,9 +1161,10 @@ export class VoxelPrismScene {
 
     const s = this.store.getState();
 
-    // Auto-advance during playback
+    // Auto-advance during playback (wait for longer spatial orbits like Rho wrap-around to finish)
     if (s.isPlaying) {
-      const interval = 580 / s.speed;
+      const baseMs = this.animKind === 'rho' ? this.animDuration + 180 : 620;
+      const interval = baseMs / s.speed;
       if (now - this.lastPlayTick >= interval) {
         this.lastPlayTick = now;
         if (s.currentStep < s.resultA.snapshots.length - 1) {
