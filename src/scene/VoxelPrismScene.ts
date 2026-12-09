@@ -6,22 +6,14 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { RC, RHO_OFFSETS, VARIANTS } from '../crypto/constants';
-import type { KeccakSnapshot, StepType } from '../crypto/types';
+import type { StepType } from '../crypto/types';
 import type { AppStore } from '../state/store';
 import { GLOW_LEVEL, SCENE_COLORS } from './palette';
+import { isBitExtractedOnSqueeze, resolveVoxelHit, type VoxelHitInfo } from './picking';
 import { CinematicChromaticShader } from './shaders';
 
+export type { VoxelHitInfo } from './picking';
 export type CameraPreset = 'iso' | 'xy' | 'xz' | 'yz' | 'reset';
-
-export interface VoxelHitInfo {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly laneIdx: number;
-  readonly bitVal: number;
-  readonly isRate: boolean;
-  readonly isExtracted: boolean;
-}
 
 interface VoxelTargetVisual {
   scale: number;
@@ -31,6 +23,9 @@ interface VoxelTargetVisual {
 const SPACING_XY = 1.38;
 const SPACING_Z = 0.43;
 const VOXEL_COUNT = 1600;
+
+const ISO_CAMERA_POS = new THREE.Vector3(20.5, 14.0, 31.5);
+const ISO_CAMERA_TARGET = new THREE.Vector3(0, -1.2, 4.0);
 
 function lanePosXY(x: number, y: number): { px: number; py: number } {
   return {
@@ -273,6 +268,9 @@ export class VoxelPrismScene {
   private readonly currGlows = new Float32Array(VOXEL_COUNT);
   private hasRenderedOnce = false;
 
+  // Pointer tracking so tooltips refresh cleanly when a spatial animation settles
+  private lastPointerPos: { clientX: number; clientY: number } | null = null;
+
   // Playback loop
   private rafId = 0;
   private lastPlayTick = 0;
@@ -296,7 +294,7 @@ export class VoxelPrismScene {
     this.scene.fog = new THREE.FogExp2(SCENE_COLORS.fogColor.getHex(), 0.0105);
 
     this.camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 220);
-    this.camera.position.set(19.5, 13.8, 30.5);
+    this.camera.position.copy(ISO_CAMERA_POS);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -314,6 +312,8 @@ export class VoxelPrismScene {
     this.scene.environment = this.envTexture;
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.target.copy(ISO_CAMERA_TARGET);
+    this.controls.update();
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.065;
     this.controls.minDistance = 8.5;
@@ -438,6 +438,10 @@ export class VoxelPrismScene {
       }
       if (topics.has('crypto')) {
         this.animActive = false;
+        if (!s.resultA) {
+          this.store.setHoveredLane(null);
+          this.onHoverVoxel(null);
+        }
         this.captureViewFadeSnapshot(now);
       }
       if (topics.has('step')) {
@@ -525,6 +529,10 @@ export class VoxelPrismScene {
 
   private onStepChanged(now: number): void {
     const s = this.store.getState();
+    if (!s.resultA) {
+      this.animActive = false;
+      return;
+    }
     if (s.stepTransitionId === this.lastTransitionId) return;
     this.lastTransitionId = s.stepTransitionId;
 
@@ -565,16 +573,20 @@ export class VoxelPrismScene {
     switch (preset) {
       case 'iso':
       case 'reset':
-        this.camEndPos.set(19.5, 13.8, 30.5);
+        this.camEndPos.copy(ISO_CAMERA_POS);
+        this.camEndTarget.copy(ISO_CAMERA_TARGET);
         break;
       case 'xy':
         this.camEndPos.set(0, 0, 32);
+        this.camEndTarget.set(0, 0, 0);
         break;
       case 'xz':
         this.camEndPos.set(0, 34, 0.01);
+        this.camEndTarget.set(0, 0, 0);
         break;
       case 'yz':
         this.camEndPos.set(34, 0, 0);
+        this.camEndTarget.set(0, 0, 0);
         break;
     }
 
@@ -589,18 +601,6 @@ export class VoxelPrismScene {
     if (immediate) {
       this.selectionCage.position.copy(this.cageTargetPos);
     }
-  }
-
-  private isBitExtractedOnSqueeze(
-    snap: KeccakSnapshot,
-    laneIdx: number,
-    z: number,
-    rateLanes: number
-  ): boolean {
-    if (snap.type !== 'squeeze' || !snap.extractedBytes) return false;
-    if (laneIdx >= rateLanes) return false;
-    const byteIdx = laneIdx * 8 + (z >> 3);
-    return byteIdx < snap.extractedBytes;
   }
 
   private computeVoxelVisual(
@@ -673,23 +673,7 @@ export class VoxelPrismScene {
 
   private updateVoxels(now: number): void {
     const s = this.store.getState();
-    if (s.resultA.snapshots.length === 0) return;
-
     const cfg = VARIANTS[s.variant];
-    const currSnap = s.resultA.snapshots[s.currentStep]!;
-    const fromSnap = s.resultA.snapshots[this.animFromStep] ?? currSnap;
-
-    // Advance step animation progress
-    let rawT = 1;
-    if (this.animActive) {
-      const elapsed = now - this.animStartTime;
-      const dur = this.animDuration / s.speed;
-      rawT = clamp01(elapsed / dur);
-      if (rawT >= 1) {
-        this.animActive = false;
-      }
-    }
-    const ease = easeInOutCubic(rawT);
 
     // Advance view/mode crossfade
     let viewFadeT = 1;
@@ -700,6 +684,80 @@ export class VoxelPrismScene {
       }
     }
     const viewEase = easeOutCubic(viewFadeT);
+
+    // Smoothly slide Z-Slice plane & Selection Cage
+    if (s.zSliceEnabled) {
+      const targetZ = bitPosZ(s.zSliceIndex);
+      this.zSliceGroup.position.z += (targetZ - this.zSliceGroup.position.z) * 0.24;
+    }
+    this.selectionCage.position.lerp(this.cageTargetPos, 0.2);
+
+    // When input is invalid (no result), render all 1,600 voxels dormant & dimmed
+    if (!s.resultA || s.resultA.snapshots.length === 0) {
+      this.animActive = false;
+      this.chromaticPass.uniforms.uCaStrength!.value = 0.0018;
+      this.chromaticPass.uniforms.uTime!.value = now * 0.001;
+
+      let idx = 0;
+      for (let y = 0; y < 5; y++) {
+        for (let x = 0; x < 5; x++) {
+          const laneIdx = x + 5 * y;
+          const isRate = laneIdx < cfg.rateLanes;
+          const { px, py } = lanePosXY(x, y);
+          for (let z = 0; z < 64; z++) {
+            this.colorOut.copy(isRate ? SCENE_COLORS.rateZero : SCENE_COLORS.capZero);
+            let finalScale = s.showZeroBits ? 0.24 : 0.0001;
+            let finalGlow = 0;
+            if (this.viewFadeActive) {
+              const cOff = idx * 3;
+              this.colorA.setRGB(
+                this.prevColors[cOff]!,
+                this.prevColors[cOff + 1]!,
+                this.prevColors[cOff + 2]!
+              );
+              this.colorOut.lerpColors(this.colorA, this.colorOut, viewEase);
+              finalScale = this.prevScales[idx]! + (finalScale - this.prevScales[idx]!) * viewEase;
+              finalGlow = this.prevGlows[idx]! + (finalGlow - this.prevGlows[idx]!) * viewEase;
+            }
+            const cOff = idx * 3;
+            this.currColors[cOff] = this.colorOut.r;
+            this.currColors[cOff + 1] = this.colorOut.g;
+            this.currColors[cOff + 2] = this.colorOut.b;
+            this.currScales[idx] = finalScale;
+            this.currGlows[idx] = finalGlow;
+            this.glowArray[idx] = finalGlow;
+
+            this.dummy.position.set(px, py, bitPosZ(z));
+            this.dummy.scale.set(finalScale, finalScale, finalScale);
+            this.dummy.updateMatrix();
+            this.voxelMesh.setMatrixAt(idx, this.dummy.matrix);
+            this.voxelMesh.setColorAt(idx, this.colorOut);
+            idx++;
+          }
+        }
+      }
+      this.voxelMesh.instanceMatrix.needsUpdate = true;
+      if (this.voxelMesh.instanceColor) this.voxelMesh.instanceColor.needsUpdate = true;
+      this.glowAttr.needsUpdate = true;
+      return;
+    }
+
+    const currSnap = s.resultA.snapshots[s.currentStep]!;
+    const fromSnap = s.resultA.snapshots[this.animFromStep] ?? currSnap;
+
+    // Advance step animation progress
+    const wasSpatialAnim =
+      this.animActive && (this.animKind === 'rho' || this.animKind === 'pi');
+    let rawT = 1;
+    if (this.animActive) {
+      const elapsed = now - this.animStartTime;
+      const dur = this.animDuration / s.speed;
+      rawT = clamp01(elapsed / dur);
+      if (rawT >= 1) {
+        this.animActive = false;
+      }
+    }
+    const ease = easeInOutCubic(rawT);
 
     // Subtle dynamic chromatic aberration pulse during energetic transitions
     const energyPulse = this.animActive ? Math.sin(rawT * Math.PI) : 0;
@@ -712,13 +770,6 @@ export class VoxelPrismScene {
           : 0.0011;
     this.chromaticPass.uniforms.uCaStrength!.value = baseCa + energyPulse * pulseCa;
     this.chromaticPass.uniforms.uTime!.value = now * 0.001;
-
-    // Smoothly slide Z-Slice plane & Selection Cage
-    if (s.zSliceEnabled) {
-      const targetZ = bitPosZ(s.zSliceIndex);
-      this.zSliceGroup.position.z += (targetZ - this.zSliceGroup.position.z) * 0.24;
-    }
-    this.selectionCage.position.lerp(this.cageTargetPos, 0.2);
 
     const isPiSpatial = this.animActive && this.animKind === 'pi';
     const isRhoSpatial = this.animActive && this.animKind === 'rho';
@@ -967,8 +1018,8 @@ export class VoxelPrismScene {
             const localT = clamp01((rawT - stagger) / Math.max(0.25, 1 - stagger));
             const localEase = easeInOutCubic(localT);
 
-            const fromExtracted = this.isBitExtractedOnSqueeze(fromSnap, laneIdx, z, cfg.rateLanes);
-            const toExtracted = this.isBitExtractedOnSqueeze(currSnap, laneIdx, z, cfg.rateLanes);
+            const fromExtracted = isBitExtractedOnSqueeze(fromSnap, laneIdx, z, cfg.rateLanes);
+            const toExtracted = isBitExtractedOnSqueeze(currSnap, laneIdx, z, cfg.rateLanes);
 
             this.computeVoxelVisual(
               this.colorA,
@@ -1030,7 +1081,7 @@ export class VoxelPrismScene {
               finalScale += flare * 0.18;
             }
           } else {
-            const extracted = this.isBitExtractedOnSqueeze(currSnap, laneIdx, z, cfg.rateLanes);
+            const extracted = isBitExtractedOnSqueeze(currSnap, laneIdx, z, cfg.rateLanes);
             this.computeVoxelVisual(
               this.colorOut,
               this.visualB,
@@ -1089,59 +1140,73 @@ export class VoxelPrismScene {
       this.voxelMesh.instanceColor.needsUpdate = true;
     }
     this.glowAttr.needsUpdate = true;
+
+    // When a ρ/π spatial transition finishes, refresh any active hover tooltip to settled coordinates
+    if (wasSpatialAnim && !this.animActive && this.lastPointerPos) {
+      this.refreshHoverFromPointer(this.lastPointerPos.clientX, this.lastPointerPos.clientY);
+    }
   }
 
-  private hitTest(event: PointerEvent | MouseEvent): VoxelHitInfo | null {
+  private hitTestCoords(clientX: number, clientY: number): VoxelHitInfo | null {
+    const s = this.store.getState();
+    const currSnap = this.store.getCurrentSnapshot();
+    if (!s.resultA || !currSnap) return null;
+
     const rect = this.renderer.domElement.getBoundingClientRect();
-    this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    if (rect.width === 0 || rect.height === 0) return null;
+    this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hits = this.raycaster.intersectObject(this.voxelMesh, false);
     if (hits.length === 0 || hits[0]!.instanceId === undefined) return null;
 
-    const id = hits[0]!.instanceId;
-    const laneIdx = Math.floor(id / 64);
-    const z = id % 64;
-    const x = laneIdx % 5;
-    const y = Math.floor(laneIdx / 5);
-
-    const s = this.store.getState();
     const cfg = VARIANTS[s.variant];
-    const dispState = this.store.getDisplayState(s.currentStep);
-    const bitVal = Number((dispState[laneIdx]! >> BigInt(z)) & 1n);
-    const currSnap = this.store.getCurrentSnapshot();
+    const stateTo = this.store.getDisplayState(s.currentStep);
+    const stateFrom = this.store.getDisplayState(this.animFromStep);
 
-    return {
-      x,
-      y,
-      z,
-      laneIdx,
-      bitVal,
-      isRate: laneIdx < cfg.rateLanes,
-      isExtracted: this.isBitExtractedOnSqueeze(currSnap, laneIdx, z, cfg.rateLanes),
-    };
+    return resolveVoxelHit({
+      instanceId: hits[0]!.instanceId,
+      rateLanes: cfg.rateLanes,
+      stateTo,
+      stateFrom,
+      currSnap,
+      spatial: {
+        kind: this.animActive ? this.animKind : 'none',
+        direction: this.animDirection,
+      },
+    });
   }
 
-  private readonly handlePointerMove = (e: PointerEvent): void => {
-    const hit = this.hitTest(e);
+  private refreshHoverFromPointer(clientX: number, clientY: number): void {
+    const hit = this.hitTestCoords(clientX, clientY);
     if (hit) {
-      this.store.setHoveredLane({ x: hit.x, y: hit.y });
+      const hoverX = hit.transit ? hit.transit.dstX : hit.x;
+      const hoverY = hit.transit ? hit.transit.dstY : hit.y;
+      this.store.setHoveredLane({ x: hoverX, y: hoverY });
       this.onHoverVoxel(hit);
     } else {
       this.store.setHoveredLane(null);
       this.onHoverVoxel(null);
     }
+  }
+
+  private readonly handlePointerMove = (e: PointerEvent): void => {
+    this.lastPointerPos = { clientX: e.clientX, clientY: e.clientY };
+    this.refreshHoverFromPointer(e.clientX, e.clientY);
   };
 
   private readonly handlePointerLeave = (): void => {
+    this.lastPointerPos = null;
     this.store.setHoveredLane(null);
     this.onHoverVoxel(null);
   };
 
   private readonly handleClick = (e: MouseEvent): void => {
-    const hit = this.hitTest(e);
+    const hit = this.hitTestCoords(e.clientX, e.clientY);
     if (hit) {
-      this.store.setSelectedLane(hit.x, hit.y);
+      const selX = hit.transit ? hit.transit.dstX : hit.x;
+      const selY = hit.transit ? hit.transit.dstY : hit.y;
+      this.store.setSelectedLane(selX, selY);
     }
   };
 
@@ -1162,7 +1227,7 @@ export class VoxelPrismScene {
     const s = this.store.getState();
 
     // Auto-advance during playback (wait for longer spatial orbits like Rho wrap-around to finish)
-    if (s.isPlaying) {
+    if (s.isPlaying && s.resultA) {
       const baseMs = this.animKind === 'rho' ? this.animDuration + 180 : 620;
       const interval = baseMs / s.speed;
       if (now - this.lastPlayTick >= interval) {

@@ -96,10 +96,16 @@
   transition: all 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.glass-btn:hover {
+.glass-btn:hover:not(:disabled) {
   background: rgba(25, 45, 78, 0.78);
   border-color: rgba(56, 232, 255, 0.35);
   color: #f8fafc;
+}
+
+.glass-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  filter: saturate(0.5);
 }
 
 .glass-btn-active-cyan {
@@ -175,8 +181,15 @@ input[type='range'].timeline-slider {
 input[type='range'].timeline-slider::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 9999px;
-  background: linear-gradient(90deg, rgba(34, 227, 255, 0.28), rgba(255, 170, 34, 0.26));
-  border: 1px solid rgba(148, 226, 255, 0.14);
+  background: linear-gradient(90deg, rgba(34, 227, 255, 0.42), rgba(255, 170, 34, 0.38));
+  border: 1px solid rgba(148, 226, 255, 0.2);
+}
+
+input[type='range'].timeline-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, rgba(34, 227, 255, 0.42), rgba(255, 170, 34, 0.38));
+  border: 1px solid rgba(148, 226, 255, 0.2);
 }
 
 input[type='range'].timeline-slider::-webkit-slider-thumb {
@@ -192,7 +205,27 @@ input[type='range'].timeline-slider::-webkit-slider-thumb {
   transition: transform 0.14s ease, box-shadow 0.14s ease;
 }
 
-input[type='range'].timeline-slider::-webkit-slider-thumb:hover {
+input[type='range'].timeline-slider::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #e0fcff, #22e3ff 65%, #0891b2);
+  border: 2px solid #040811;
+  box-shadow: 0 0 12px rgba(34, 227, 255, 0.85);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+input[type='range'].timeline-slider:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+input[type='range'].timeline-slider:not(:disabled)::-webkit-slider-thumb:hover {
+  transform: scale(1.22);
+  box-shadow: 0 0 18px rgba(34, 227, 255, 1);
+}
+
+input[type='range'].timeline-slider:not(:disabled)::-moz-range-thumb:hover {
   transform: scale(1.22);
   box-shadow: 0 0 18px rgba(34, 227, 255, 1);
 }
@@ -205,4 +238,21 @@ input[type='range'].timeline-slider::-webkit-slider-thumb:hover {
   overflow: hidden;
   pointer-events: none;
   margin-left: -10px;
+}
+
+/* Progressive-disclosure technical notes inside modal */
+.tech-details > summary {
+  list-style: none;
+}
+
+.tech-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tech-details .tech-chevron {
+  transition: transform 0.18s ease;
+}
+
+.tech-details[open] .tech-chevron {
+  transform: rotate(90deg);
 }

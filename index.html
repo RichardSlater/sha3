@@ -25,10 +25,13 @@
         <!-- 3D Voxel Prism Viewport -->
         <section
           id="viewportPane"
-          class="relative flex-1 min-h-[42vh] lg:min-h-0 rounded-2xl overflow-hidden border border-cyan-300/15 bg-[#040811]/70 shadow-[0_16px_50px_rgba(0,0,0,0.65)]"
+          class="relative flex-1 min-h-[42vh] lg:min-h-0 rounded-2xl overflow-hidden border border-cyan-300/15 bg-[#040811]/70 shadow-[0_16px_50px_rgba(0,0,0,0.65)] flex flex-col"
         >
-          <div id="threeContainer" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
-          <div id="sceneOverlayMount" class="pointer-events-none absolute inset-0 z-10"></div>
+          <div class="relative flex-1 min-h-0">
+            <div id="threeContainer" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+            <div id="sceneOverlayMount" class="pointer-events-none absolute inset-0 z-10"></div>
+          </div>
+          <div id="subtitleMount" class="shrink-0 z-20"></div>
         </section>
 
         <!-- Glassmorphic 5x5 Lane Inspector Drawer -->
@@ -40,6 +43,9 @@
 
       <footer id="timelineMount" class="shrink-0 z-30"></footer>
     </div>
+
+    <!-- What is SHA-3 Explainer Modal -->
+    <div id="explainerModalMount"></div>
 
     <!-- Floating Glass Toast -->
     <div

@@ -3,14 +3,16 @@ import type { InputEncoding, VariantId, VisualizationMode } from '../crypto/type
 import type { AppStore } from '../state/store';
 
 const MULTIBLOCK_SAMPLE =
-  'NIST FIPS 202 SHA-3 Sponge Construction: Keccak-f[1600] absorbs rate-sized blocks sequentially while isolating capacity lanes from direct external exposure — this 200-byte payload spans multiple blocks.';
+  'NIST FIPS 202 sponge absorption: padded blocks are XORed into the rate lanes and permuted with Keccak-f[1600], while capacity lanes stay outside direct I/O. This 200-byte message spans several blocks.';
 
 export class TopBar {
   private readonly root: HTMLElement;
   private readonly store: AppStore;
   private readonly onCopy: (text: string, label?: string) => void;
+  private readonly onOpenExplainer: () => void;
 
   private msgInput!: HTMLInputElement;
+  private msgInputBox!: HTMLElement;
   private encodingBtns!: NodeListOf<HTMLButtonElement>;
   private inputMetaBadge!: HTMLElement;
   private inputErrorBadge!: HTMLElement;
@@ -21,9 +23,11 @@ export class TopBar {
   private toggleInspectorBtn!: HTMLButtonElement;
 
   private digestLabelA!: HTMLElement;
+  private digestLabelB!: HTMLElement;
   private digestLenBadge!: HTMLElement;
   private digestOutputA!: HTMLElement;
   private referenceBadge!: HTMLElement;
+  private copyDigestBtn!: HTMLButtonElement;
 
   private avalancheRow!: HTMLElement;
   private flipBitInput!: HTMLInputElement;
@@ -36,11 +40,13 @@ export class TopBar {
   constructor(
     root: HTMLElement,
     store: AppStore,
-    onCopy: (text: string, label?: string) => void
+    onCopy: (text: string, label?: string) => void,
+    onOpenExplainer: () => void
   ) {
     this.root = root;
     this.store = store;
     this.onCopy = onCopy;
+    this.onOpenExplainer = onOpenExplainer;
 
     this.render();
     this.bindEvents();
@@ -74,42 +80,47 @@ export class TopBar {
           </div>
 
           <div class="flex-1 flex flex-col gap-1.5 min-w-0">
-            <!-- Row 1: Spec subtitle, Input, Variant/XOF, Mode, Drawer Toggle -->
-            <div class="flex flex-wrap items-center gap-2">
-              <div class="leading-tight pr-2.5 border-r border-cyan-300/12 shrink-0">
+            <!-- Row 1: Spec subtitle, Input, Presets, Variant/XOF, Mode, Drawer & Guide -->
+            <div class="flex flex-wrap items-center gap-1.5">
+              <div class="leading-tight pr-2 border-r border-cyan-300/12 shrink-0">
                 <div class="text-xs font-bold tracking-wider text-cyan-300">FIPS 202</div>
                 <div class="text-[10px] font-mono text-slate-400/90">Keccak-f[1600] · 5×5×64</div>
               </div>
 
-          <!-- Message Input + Encoding + Presets -->
+          <!-- Message Input + Encoding -->
           <div class="flex items-center gap-1.5 flex-1 min-w-[200px]">
             <div class="flex items-center glass-inset rounded-lg p-0.5 shrink-0" role="group" aria-label="Input encoding">
               <button data-encoding="utf8" class="enc-btn px-1.5 py-1 text-[10px] font-mono rounded-md transition cursor-pointer">UTF-8</button>
               <button data-encoding="hex" class="enc-btn px-1.5 py-1 text-[10px] font-mono rounded-md transition cursor-pointer">HEX</button>
             </div>
-            <div class="relative flex-1 min-w-[110px]">
+            <div
+              id="msgInputBox"
+              class="flex items-center gap-1.5 flex-1 min-w-[140px] glass-inset rounded-lg pl-2.5 pr-1.5 py-1 border border-cyan-300/12 focus-within:border-cyan-400/60 focus-within:shadow-[0_0_12px_rgba(34,227,255,0.18)] transition"
+            >
               <input
                 id="msgInput"
                 type="text"
                 placeholder="Enter message..."
                 autocomplete="off"
                 spellcheck="false"
-                class="w-full glass-inset rounded-lg pl-2.5 pr-20 py-1.5 text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-400/60 focus:shadow-[0_0_12px_rgba(34,227,255,0.18)] transition"
+                class="w-full min-w-[72px] bg-transparent py-0.5 text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none"
               />
               <span
                 id="inputMetaBadge"
-                class="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[9.5px] font-mono text-slate-400 bg-slate-900/85 px-1.5 py-0.5 rounded border border-cyan-300/10"
+                class="shrink-0 text-[9.5px] font-mono text-slate-400 bg-slate-900/85 px-1.5 py-0.5 rounded border border-cyan-300/10 whitespace-nowrap"
               ></span>
-            </div>
-            <div class="hidden xl:flex items-center gap-1 shrink-0">
-              <button data-preset="" class="preset-btn glass-btn px-1.5 py-1 text-[10px] font-mono rounded-lg cursor-pointer" title="Empty message (FIPS 202 vector)">""</button>
-              <button data-preset="abc" class="preset-btn glass-btn px-1.5 py-1 text-[10px] font-mono rounded-lg cursor-pointer" title="Standard 'abc' vector">abc</button>
-              <button data-preset="Hello, SHA-3!" class="preset-btn glass-btn px-1.5 py-1 text-[10px] font-mono rounded-lg cursor-pointer">Hello</button>
-              <button data-preset="multiblock" class="preset-btn glass-btn px-1.5 py-1 text-[10px] font-mono rounded-lg cursor-pointer text-amber-200/90" title="200-byte multi-block message">200B</button>
             </div>
           </div>
 
-          <!-- Variant & XOF Output Bytes -->
+          <!-- Quick Message Presets -->
+          <div class="hidden xl:flex items-center gap-1 shrink-0">
+            <button data-preset="" class="preset-btn glass-btn px-1.5 py-1 text-[10px] font-mono rounded-lg cursor-pointer" title="Empty message (FIPS 202 vector)">""</button>
+            <button data-preset="abc" class="preset-btn glass-btn px-1.5 py-1 text-[10px] font-mono rounded-lg cursor-pointer" title="Standard 'abc' vector">abc</button>
+            <button data-preset="Hello, SHA-3!" class="preset-btn glass-btn px-1.5 py-1 text-[10px] font-mono rounded-lg cursor-pointer">Hello</button>
+            <button data-preset="multiblock" class="preset-btn glass-btn px-1.5 py-1 text-[10px] font-mono rounded-lg cursor-pointer text-amber-200/90" title="200-byte multi-block message">200B</button>
+          </div>
+
+          <!-- Variant Selector -->
           <div class="flex items-center gap-1.5 shrink-0">
             <select
               id="variantSelect"
@@ -118,41 +129,38 @@ export class TopBar {
             >
               ${variantOptions}
             </select>
-
-            <div id="xofControl" class="hidden items-center gap-1 glass-inset rounded-lg px-2 py-1 border border-amber-400/30">
-              <label for="xofBytesInput" class="text-[9.5px] font-mono uppercase tracking-wider text-amber-300">XOF B</label>
-              <input
-                id="xofBytesInput"
-                type="number"
-                min="1"
-                max="512"
-                value="32"
-                class="w-12 bg-slate-950/70 border border-amber-400/35 rounded px-1 py-0.5 text-[11px] font-mono text-amber-200 focus:outline-none focus:border-amber-300"
-              />
-              <button data-xof="32" class="xof-preset px-1.5 py-0.5 text-[10px] font-mono rounded bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 cursor-pointer transition">32</button>
-              <button data-xof="64" class="xof-preset px-1.5 py-0.5 text-[10px] font-mono rounded bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 cursor-pointer transition">64</button>
-              <button data-xof="200" class="xof-preset px-1.5 py-0.5 text-[10px] font-mono rounded bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 cursor-pointer transition" title="Multi-block XOF squeeze (> rate)">200</button>
-            </div>
           </div>
 
-          <!-- Visualization Mode -->
-          <div class="flex items-center glass-inset rounded-xl p-0.5 shrink-0" role="group" aria-label="Visualization mode">
-            <button data-mode="raw" class="mode-btn px-2.5 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer" title="Raw 1600-bit state (Shortcut: 1)">Raw State</button>
-            <button data-mode="avalanche" class="mode-btn px-2.5 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer" title="1-bit message flip XOR diff (Shortcut: 2)">Avalanche</button>
-            <button data-mode="delta" class="mode-btn px-2.5 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer" title="Bit delta vs previous step (Shortcut: 3)">Step Delta</button>
+          <!-- Visualisation Mode -->
+          <div class="flex items-center glass-inset rounded-xl p-0.5 shrink-0" role="group" aria-label="Visualisation mode">
+            <button data-mode="raw" class="mode-btn px-2 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer" title="Raw 1,600-bit internal state (Shortcut: 1)">Raw State</button>
+            <button data-mode="avalanche" class="mode-btn px-2 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer" title="1-bit message flip XOR diff — typically flips ~50% of output bits statistically (Shortcut: 2)">Avalanche</button>
+            <button data-mode="delta" class="mode-btn px-2 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer" title="Bit delta vs. previous step (Shortcut: 3)">Step Delta</button>
           </div>
 
           <!-- Collapse Inspector Drawer Button -->
           <button
             id="toggleInspectorBtn"
             title="Toggle 5×5 Lane Inspector"
-            class="glass-btn px-2.5 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1.5 cursor-pointer shrink-0"
+            class="glass-btn px-2 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
               <rect x="3" y="3" width="18" height="18" rx="3" />
               <line x1="15" y1="3" x2="15" y2="21" />
             </svg>
-            <span class="hidden sm:inline">Inspector</span>
+            <span class="hidden xl:inline">Inspector</span>
+          </button>
+
+          <!-- About SHA-3 Guide Button -->
+          <button
+            id="openExplainerBtn"
+            type="button"
+            title="What is SHA-3? Open guide (Shortcut: ?)"
+            aria-label="What is SHA-3? Open guide"
+            class="glass-btn px-2 py-1.5 rounded-xl text-[11px] font-medium flex items-center gap-1.5 cursor-pointer shrink-0 text-cyan-200 border-cyan-400/30 hover:border-cyan-300/60"
+          >
+            <span class="inline-flex items-center justify-center w-4 h-4 rounded-md bg-cyan-500/20 border border-cyan-400/40 font-mono text-[10px] font-bold text-cyan-200 leading-none">?</span>
+            <span class="hidden xl:inline">Guide</span>
           </button>
 
           <!-- GitHub Repository Link -->
@@ -177,7 +185,7 @@ export class TopBar {
         <!-- Input Validation Error (only shown on invalid hex) -->
         <div id="inputErrorBadge" class="hidden text-[11px] font-mono text-rose-300 bg-rose-950/50 border border-rose-400/30 rounded-lg px-2.5 py-1"></div>
 
-        <!-- Row 2: Digest Output Bar -->
+        <!-- Row 2: Digest / XOF Output Bar -->
         <div class="flex flex-wrap items-center justify-between gap-2 glass-inset rounded-xl px-3 py-1.5 text-xs">
           <div class="flex items-center gap-2 flex-1 min-w-0">
             <span id="digestLabelA" class="shrink-0 text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-400/30">Digest</span>
@@ -185,6 +193,21 @@ export class TopBar {
             <span id="digestOutputA" class="font-mono text-[11px] text-slate-100/95 truncate select-all"></span>
           </div>
           <div class="flex items-center gap-2 shrink-0">
+            <div id="xofControl" class="hidden items-center gap-1 rounded-lg px-2 py-0.5 bg-amber-500/8 border border-amber-400/30" title="Requested deterministic SHAKE output length in bytes (longer output does not indefinitely increase security strength).">
+              <label for="xofBytesInput" class="text-[9.5px] font-mono uppercase tracking-wider text-amber-300">XOF B</label>
+              <input
+                id="xofBytesInput"
+                type="number"
+                min="1"
+                max="512"
+                value="32"
+                class="w-11 bg-slate-950/70 border border-amber-400/35 rounded px-1 py-0.5 text-[10.5px] font-mono text-amber-200 focus:outline-none focus:border-amber-300"
+              />
+              <button data-xof="32" class="xof-preset px-1.5 py-0.5 text-[10px] font-mono rounded bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 cursor-pointer transition">32</button>
+              <button data-xof="64" class="xof-preset px-1.5 py-0.5 text-[10px] font-mono rounded bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 cursor-pointer transition">64</button>
+              <button data-xof="169" class="xof-preset px-1.5 py-0.5 text-[10px] font-mono rounded bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 cursor-pointer transition" title="169 B: 168 B + 1 B across 2 SHAKE128 squeeze blocks">169</button>
+              <button data-xof="200" class="xof-preset px-1.5 py-0.5 text-[10px] font-mono rounded bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 cursor-pointer transition" title="Multi-block XOF squeeze (> rate)">200</button>
+            </div>
             <span
               id="referenceBadge"
               title="Output cross-checked live against @noble/hashes/sha3. Educational simulation — not a NIST/FIPS-validated cryptographic module."
@@ -203,8 +226,8 @@ export class TopBar {
           id="avalancheRow"
           class="hidden flex-wrap items-center justify-between gap-2.5 rounded-xl px-3 py-1.5 text-xs bg-rose-950/30 border border-rose-400/25"
         >
-          <div id="flipControlsWrap" class="flex items-center gap-2 shrink-0">
-            <label for="flipBitInput" class="text-[10.5px] font-mono uppercase tracking-wider text-rose-300">Flip Msg Bit</label>
+          <div id="flipControlsWrap" class="flex items-center gap-2 shrink-0" title="Avalanche comparison: flips 1 raw message bit (before padding) to create Message B, then plots every bit where runs A and B differ (A ⊕ B) in red.">
+            <label for="flipBitInput" class="text-[10.5px] font-mono uppercase tracking-wider text-rose-300 cursor-help">Flip Msg Bit</label>
             <input
               id="flipBitInput"
               type="number"
@@ -213,7 +236,7 @@ export class TopBar {
               value="0"
               class="w-16 bg-slate-950/80 border border-rose-400/40 rounded-md px-2 py-0.5 text-xs font-mono text-rose-100 focus:outline-none focus:border-rose-300"
             />
-            <span id="flipBitMetaEl" class="text-[10.5px] font-mono text-amber-200/90 bg-slate-950/60 border border-amber-400/25 px-2 py-0.5 rounded-md"></span>
+            <span id="flipBitMetaEl" title="Exact byte and LSB-first bit position mutated to form Message B" class="text-[10.5px] font-mono text-amber-200/90 bg-slate-950/60 border border-amber-400/25 px-2 py-0.5 rounded-md cursor-help"></span>
           </div>
 
           <div id="flipEmptyNotice" class="hidden text-[11px] font-mono text-amber-300">
@@ -221,15 +244,16 @@ export class TopBar {
           </div>
 
           <div class="flex items-center gap-2 flex-1 min-w-[200px]">
-            <span class="shrink-0 text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-400/35">Digest B</span>
+            <span id="digestLabelB" title="Output computed from Message B (your input with 1 bit flipped)" class="shrink-0 text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-400/35 cursor-help">Digest B</span>
             <span id="digestOutputB" class="font-mono text-[11px] text-rose-200/90 truncate select-all"></span>
-            <span id="digestDiffBadge" class="shrink-0 text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 border border-rose-400/35"></span>
+            <span id="digestDiffBadge" title="Output Hamming distance: count and percentage of output bits differing between A and B (typically ~50% statistically)" class="shrink-0 text-[10.5px] font-mono px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 border border-rose-400/35 cursor-help"></span>
           </div>
         </div>
       </div>
     `;
 
     this.msgInput = this.root.querySelector('#msgInput')!;
+    this.msgInputBox = this.root.querySelector('#msgInputBox')!;
     this.encodingBtns = this.root.querySelectorAll('.enc-btn');
     this.inputMetaBadge = this.root.querySelector('#inputMetaBadge')!;
     this.inputErrorBadge = this.root.querySelector('#inputErrorBadge')!;
@@ -240,9 +264,11 @@ export class TopBar {
     this.toggleInspectorBtn = this.root.querySelector('#toggleInspectorBtn')!;
 
     this.digestLabelA = this.root.querySelector('#digestLabelA')!;
+    this.digestLabelB = this.root.querySelector('#digestLabelB')!;
     this.digestLenBadge = this.root.querySelector('#digestLenBadge')!;
     this.digestOutputA = this.root.querySelector('#digestOutputA')!;
     this.referenceBadge = this.root.querySelector('#referenceBadge')!;
+    this.copyDigestBtn = this.root.querySelector('#copyDigestBtn')!;
 
     this.avalancheRow = this.root.querySelector('#avalancheRow')!;
     this.flipBitInput = this.root.querySelector('#flipBitInput')!;
@@ -304,12 +330,18 @@ export class TopBar {
       }
     });
 
-    this.root.querySelector('#copyDigestBtn')!.addEventListener('click', () => {
-      this.onCopy(this.store.getState().resultA.digest, 'Digest copied to clipboard');
+    this.copyDigestBtn.addEventListener('click', () => {
+      const s = this.store.getState();
+      if (!s.resultA) return;
+      this.onCopy(s.resultA.digest, 'Digest copied to clipboard');
     });
 
     this.toggleInspectorBtn.addEventListener('click', () => {
       this.store.toggleInspector();
+    });
+
+    this.root.querySelector('#openExplainerBtn')!.addEventListener('click', () => {
+      this.onOpenExplainer();
     });
   }
 
@@ -321,7 +353,7 @@ export class TopBar {
       this.msgInput.value = s.message;
     }
     this.msgInput.placeholder =
-      s.inputEncoding === 'hex' ? 'Enter hex bytes (e.g. 616263)...' : 'Enter UTF-8 message...';
+      s.inputEncoding === 'hex' ? 'Hex bytes (e.g. 616263)...' : 'UTF-8 message...';
 
     this.encodingBtns.forEach((btn) => {
       const active = btn.dataset.encoding === s.inputEncoding;
@@ -330,8 +362,25 @@ export class TopBar {
         : 'enc-btn px-2 py-1 text-[10px] font-mono rounded-md transition cursor-pointer text-slate-400 hover:text-slate-200 border border-transparent';
     });
 
-    const blkLabel = s.resultA.absorbBlocks > 1 ? `${s.resultA.absorbBlocks} blks` : '1 blk';
-    this.inputMetaBadge.textContent = `${s.msgBytes.length} B · ${blkLabel}`;
+    const hasResult = s.resultA !== null;
+    this.msgInput.setAttribute('aria-invalid', String(!hasResult));
+    this.msgInputBox.className = hasResult
+      ? 'flex items-center gap-1.5 flex-1 min-w-[140px] glass-inset rounded-lg pl-2.5 pr-1.5 py-1 border border-cyan-300/12 focus-within:border-cyan-400/60 focus-within:shadow-[0_0_12px_rgba(34,227,255,0.18)] transition'
+      : 'flex items-center gap-1.5 flex-1 min-w-[140px] glass-inset rounded-lg pl-2.5 pr-1.5 py-1 border border-rose-400/60 focus-within:border-rose-400/85 focus-within:shadow-[0_0_12px_rgba(251,113,133,0.22)] transition';
+    this.msgInput.className = hasResult
+      ? 'w-full min-w-[72px] bg-transparent py-0.5 text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none'
+      : 'w-full min-w-[72px] bg-transparent py-0.5 text-xs font-mono text-rose-100 placeholder-slate-500 focus:outline-none';
+
+    if (hasResult && s.msgBytes) {
+      const blkLabel = s.resultA.absorbBlocks > 1 ? `${s.resultA.absorbBlocks} blks` : '1 blk';
+      this.inputMetaBadge.textContent = `${s.msgBytes.length} B · ${blkLabel}`;
+      this.inputMetaBadge.className =
+        'shrink-0 text-[9.5px] font-mono text-slate-400 bg-slate-900/85 px-1.5 py-0.5 rounded border border-cyan-300/10 whitespace-nowrap';
+    } else {
+      this.inputMetaBadge.textContent = 'Invalid';
+      this.inputMetaBadge.className =
+        'shrink-0 text-[9.5px] font-mono text-rose-300 bg-rose-950/90 px-1.5 py-0.5 rounded border border-rose-400/35 whitespace-nowrap';
+    }
 
     if (s.inputError) {
       this.inputErrorBadge.textContent = s.inputError;
@@ -346,7 +395,7 @@ export class TopBar {
     this.xofControl.classList.toggle('hidden', !cfg.isXof);
     this.xofControl.classList.toggle('flex', cfg.isXof);
     if (cfg.isXof && document.activeElement !== this.xofBytesInput) {
-      this.xofBytesInput.value = String(s.resultA.outBytes);
+      this.xofBytesInput.value = String(s.resultA ? s.resultA.outBytes : s.xofOutBytes);
     }
 
     // Mode buttons
@@ -359,22 +408,38 @@ export class TopBar {
         activeClass = 'bg-teal-500/20 text-teal-200 border border-teal-400/45 shadow-[0_0_14px_rgba(45,212,191,0.2)]';
       }
       btn.className = active
-        ? `mode-btn px-2.5 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer ${activeClass}`
-        : 'mode-btn px-2.5 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer text-slate-400 hover:text-slate-200 border border-transparent';
+        ? `mode-btn px-2 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer ${activeClass}`
+        : 'mode-btn px-2 py-1 text-[11px] font-medium rounded-lg transition cursor-pointer text-slate-400 hover:text-slate-200 border border-transparent';
     });
 
     // Inspector toggle styling
     this.toggleInspectorBtn.classList.toggle('glass-btn-active-cyan', s.inspectorOpen);
 
-    // Digest A
+    // Digest / XOF Output A
     const isAval = s.mode === 'avalanche';
-    this.digestLabelA.textContent = isAval ? 'Digest A' : 'Digest';
-    const sqInfo =
-      s.resultA.squeezeBlocks > 1 ? ` · ${s.resultA.squeezeBlocks} sq` : '';
-    this.digestLenBadge.textContent = `${s.resultA.outBytes * 8}b${sqInfo}`;
-    this.digestOutputA.textContent = s.resultA.digest;
+    const outLabel = cfg.isXof ? 'XOF Out' : 'Digest';
+    this.digestLabelA.textContent = isAval ? `${outLabel} A` : outLabel;
+    this.digestLabelB.textContent = `${outLabel} B`;
+    this.copyDigestBtn.disabled = !hasResult;
+    this.copyDigestBtn.title = hasResult
+      ? 'Copy output hex to clipboard'
+      : 'Fix invalid hex input before copying';
 
-    if (s.inputError) {
+    if (hasResult) {
+      const sqInfo =
+        s.resultA.squeezeBlocks > 1 ? ` · ${s.resultA.squeezeBlocks} sq` : '';
+      this.digestLenBadge.textContent = `${s.resultA.outBytes * 8}b${sqInfo}`;
+      this.digestLenBadge.className = 'shrink-0 text-[10px] font-mono text-slate-400';
+      this.digestOutputA.textContent = s.resultA.digest;
+      this.digestOutputA.className = 'font-mono text-[11px] text-slate-100/95 truncate select-all';
+    } else {
+      this.digestLenBadge.textContent = 'No result';
+      this.digestLenBadge.className = 'shrink-0 text-[10px] font-mono text-rose-300/90';
+      this.digestOutputA.textContent = 'Digest withheld — enter valid even-length hex (or clear to empty)';
+      this.digestOutputA.className = 'font-mono text-[11px] text-slate-500 italic truncate select-none';
+    }
+
+    if (!hasResult || s.inputError) {
       this.referenceBadge.classList.add('hidden');
     } else if (s.referenceMatches) {
       const katSuffix = s.knownTestVectorLabel ? ` · KAT ${s.knownTestVectorLabel}` : '';
@@ -392,6 +457,18 @@ export class TopBar {
     this.avalancheRow.classList.toggle('flex', isAval);
 
     if (isAval) {
+      if (!hasResult || !s.resultB || !s.msgBytes) {
+        this.flipBitInput.disabled = true;
+        this.flipControlsWrap.classList.add('hidden');
+        this.flipControlsWrap.classList.remove('flex');
+        this.flipEmptyNotice.textContent =
+          'Invalid hex input — fix the hex string above to compute an avalanche comparison.';
+        this.flipEmptyNotice.classList.remove('hidden');
+        this.digestOutputB.textContent = '—';
+        this.digestDiffBadge.textContent = 'No result';
+        return;
+      }
+
       const maxBit = Math.max(0, s.msgBytes.length * 8 - 1);
       this.flipBitInput.max = String(maxBit);
       if (document.activeElement !== this.flipBitInput) {
@@ -401,6 +478,8 @@ export class TopBar {
 
       this.flipControlsWrap.classList.toggle('hidden', !s.canAvalancheFlip);
       this.flipControlsWrap.classList.toggle('flex', s.canAvalancheFlip);
+      this.flipEmptyNotice.textContent =
+        'Empty input has 0 message bits — enter ≥ 1 byte to compare a valid 1-bit message flip.';
       this.flipEmptyNotice.classList.toggle('hidden', s.canAvalancheFlip);
 
       const meta = this.store.getFlipBitMeta();

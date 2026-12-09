@@ -18,6 +18,8 @@ import type {
 
 export type ChangeTopic = 'crypto' | 'step' | 'selection' | 'hover' | 'view' | 'playback';
 
+export type InspectorTab = 'lanes' | 'sponge';
+
 export interface FlipBitMeta {
   readonly byteIdx: number;
   readonly bitInByte: number;
@@ -25,18 +27,29 @@ export interface FlipBitMeta {
   readonly flippedByte: number;
 }
 
+export interface WalkthroughConfig {
+  readonly message: string;
+  readonly encoding: InputEncoding;
+  readonly variant: VariantId;
+  readonly xofOutBytes?: number;
+  readonly mode?: VisualizationMode;
+  readonly step?: 'init' | 'absorb0' | 'squeeze0' | 'squeezeLast' | number;
+  readonly selectedLane?: LaneCoord;
+  readonly inspectorTab?: InspectorTab;
+}
+
 export interface AppState {
   message: string;
   inputEncoding: InputEncoding;
   inputError: string | null;
-  msgBytes: Uint8Array;
+  msgBytes: Uint8Array | null;
   variant: VariantId;
   xofOutBytes: number;
   mode: VisualizationMode;
   flipBit: number;
   canAvalancheFlip: boolean;
-  resultA: KeccakResult;
-  resultB: KeccakResult;
+  resultA: KeccakResult | null;
+  resultB: KeccakResult | null;
   referenceMatches: boolean;
   knownTestVectorLabel: string | null;
   digestDiffBits: number;
@@ -54,7 +67,10 @@ export interface AppState {
   zSliceIndex: number;
   postFxEnabled: boolean;
   inspectorOpen: boolean;
+  inspectorTab: InspectorTab;
 }
+
+const ZERO_STATE: readonly bigint[] = Object.freeze(new Array<bigint>(25).fill(0n));
 
 type Listener = (topics: ReadonlySet<ChangeTopic>, state: Readonly<AppState>) => void;
 
@@ -108,6 +124,7 @@ export class AppStore {
       zSliceIndex: 0,
       postFxEnabled: true,
       inspectorOpen: true,
+      inspectorTab: 'lanes',
     };
   }
 
@@ -128,16 +145,17 @@ export class AppStore {
   }
 
   public getDisplayState(stepIdx: number): readonly bigint[] {
+    if (!this.state.resultA) return ZERO_STATE;
     const snapsA = this.state.resultA.snapshots;
     const snapA = snapsA[stepIdx];
-    if (!snapA) return new Array<bigint>(25).fill(0n);
+    if (!snapA) return ZERO_STATE;
 
     if (this.state.mode === 'raw') {
       return snapA.state;
     }
     if (this.state.mode === 'avalanche') {
-      const snapB = this.state.resultB.snapshots[stepIdx];
-      if (!snapB) return snapA.state;
+      const snapB = this.state.resultB?.snapshots[stepIdx];
+      if (!snapB) return ZERO_STATE;
       const out = new Array<bigint>(25);
       for (let i = 0; i < 25; i++) {
         out[i] = snapA.state[i]! ^ snapB.state[i]!;
@@ -154,13 +172,14 @@ export class AppStore {
     return out;
   }
 
-  public getCurrentSnapshot(): KeccakSnapshot {
-    return this.state.resultA.snapshots[this.state.currentStep]!;
+  public getCurrentSnapshot(): KeccakSnapshot | null {
+    if (!this.state.resultA) return null;
+    return this.state.resultA.snapshots[this.state.currentStep] ?? null;
   }
 
   public getFlipBitMeta(): FlipBitMeta | null {
     const bytes = this.state.msgBytes;
-    if (bytes.length === 0) return null;
+    if (!bytes || bytes.length === 0) return null;
     const clamped = Math.max(0, Math.min(bytes.length * 8 - 1, this.state.flipBit));
     const byteIdx = clamped >> 3;
     const bitInByte = clamped & 7;
@@ -169,16 +188,53 @@ export class AppStore {
     return { byteIdx, bitInByte, origByte, flippedByte };
   }
 
+  public getBlockStepTargets(): { readonly prev: number | null; readonly next: number | null } {
+    const res = this.state.resultA;
+    if (!res) return { prev: null, next: null };
+    const milestones = res.blockMilestoneIndices;
+    const curr = this.state.currentStep;
+    let prev: number | null = null;
+    let next: number | null = null;
+    for (const m of milestones) {
+      if (m < curr) prev = m;
+      else if (m > curr && next === null) next = m;
+    }
+    return { prev, next };
+  }
+
   private recompute(): void {
-    let msgBytes: Uint8Array;
+    let msgBytes: Uint8Array | null;
     let inputError: string | null = null;
 
     if (this.state.inputEncoding === 'hex') {
       const parsed = parseHexInput(this.state.message);
-      msgBytes = parsed.bytes;
-      inputError = parsed.error;
+      if (parsed.valid) {
+        msgBytes = parsed.bytes;
+        inputError = null;
+      } else {
+        msgBytes = null;
+        inputError = parsed.error;
+      }
     } else {
       msgBytes = textEncoder.encode(this.state.message);
+    }
+
+    if (msgBytes === null || inputError !== null) {
+      this.state = {
+        ...this.state,
+        msgBytes: null,
+        inputError,
+        canAvalancheFlip: false,
+        resultA: null,
+        resultB: null,
+        referenceMatches: false,
+        knownTestVectorLabel: null,
+        digestDiffBits: 0,
+        isPlaying: false,
+        animateNextStep: false,
+      };
+      this.emit('crypto', 'step', 'playback');
+      return;
     }
 
     const cfg = VARIANTS[this.state.variant];
@@ -203,20 +259,23 @@ export class AppStore {
     this.state = {
       ...this.state,
       msgBytes,
-      inputError,
+      inputError: null,
       flipBit: clampedFlipBit,
       canAvalancheFlip,
       resultA,
       resultB,
-      referenceMatches:
-        inputError === null
-          ? crossCheckWithNoble(msgBytes, this.state.variant, resultA.outBytes, resultA.digest)
-              .matches
-          : false,
-      knownTestVectorLabel:
-        inputError === null
-          ? matchKnownTestVector(this.state.variant, msgBytes, resultA.outBytes, resultA.digest)
-          : null,
+      referenceMatches: crossCheckWithNoble(
+        msgBytes,
+        this.state.variant,
+        resultA.outBytes,
+        resultA.digest
+      ).matches,
+      knownTestVectorLabel: matchKnownTestVector(
+        this.state.variant,
+        msgBytes,
+        resultA.outBytes,
+        resultA.digest
+      ),
       digestDiffBits: countDigestDiffBits(resultA.digest, resultB.digest),
       currentStep: clampedStep,
       prevStep: Math.min(this.state.prevStep, maxStep),
@@ -263,6 +322,7 @@ export class AppStore {
   }
 
   public setFlipBit(bitIndex: number): void {
+    if (!this.state.msgBytes) return;
     const maxBit = Math.max(0, this.state.msgBytes.length * 8 - 1);
     const clamped = Math.max(0, Math.min(maxBit, Math.floor(bitIndex || 0)));
     if (this.state.flipBit === clamped) return;
@@ -271,6 +331,7 @@ export class AppStore {
   }
 
   public goToStep(nextIdx: number, animate = true): void {
+    if (!this.state.resultA) return;
     const maxStep = this.state.resultA.snapshots.length - 1;
     const clamped = Math.max(0, Math.min(maxStep, nextIdx));
     if (clamped === this.state.currentStep) return;
@@ -280,6 +341,71 @@ export class AppStore {
     this.state.animateNextStep = animate;
     this.state.stepTransitionId += 1;
     this.emit('step');
+  }
+
+  public goToPrevBlock(): void {
+    const { prev } = this.getBlockStepTargets();
+    if (prev === null) return;
+    if (this.state.isPlaying) {
+      this.state.isPlaying = false;
+      this.emit('playback');
+    }
+    this.goToStep(prev, false);
+  }
+
+  public goToNextBlock(): void {
+    const { next } = this.getBlockStepTargets();
+    if (next === null) return;
+    if (this.state.isPlaying) {
+      this.state.isPlaying = false;
+      this.emit('playback');
+    }
+    this.goToStep(next, false);
+  }
+
+  public loadWalkthrough(cfg: WalkthroughConfig): void {
+    this.state.isPlaying = false;
+    this.state.message = cfg.message;
+    this.state.inputEncoding = cfg.encoding;
+    this.state.variant = cfg.variant;
+    const variantCfg = VARIANTS[cfg.variant];
+    if (cfg.xofOutBytes !== undefined) {
+      this.state.xofOutBytes = Math.max(1, Math.min(512, Math.floor(cfg.xofOutBytes)));
+    } else if (variantCfg.isXof) {
+      this.state.xofOutBytes = variantCfg.defaultOutBytes;
+    }
+    if (cfg.mode !== undefined) {
+      this.state.mode = cfg.mode;
+    }
+    if (cfg.selectedLane !== undefined) {
+      this.state.selectedLane = { x: cfg.selectedLane.x, y: cfg.selectedLane.y };
+    }
+    if (cfg.inspectorTab !== undefined) {
+      this.state.inspectorTab = cfg.inspectorTab;
+      this.state.inspectorOpen = true;
+    }
+    this.recompute();
+
+    const res = this.state.resultA;
+    if (res && cfg.step !== undefined) {
+      let target = 0;
+      if (typeof cfg.step === 'number') {
+        target = cfg.step;
+      } else if (cfg.step === 'init') {
+        target = 0;
+      } else if (cfg.step === 'absorb0') {
+        target = res.snapshots.find((sn) => sn.type === 'absorb' && sn.block === 0)?.index ?? 0;
+      } else if (cfg.step === 'squeeze0') {
+        target = res.snapshots.find((sn) => sn.type === 'squeeze' && sn.block === 0)?.index ?? 0;
+      } else if (cfg.step === 'squeezeLast') {
+        target = res.snapshots.length - 1;
+      }
+      this.state.currentStep = Math.max(0, Math.min(res.snapshots.length - 1, target));
+      this.state.prevStep = this.state.currentStep;
+      this.state.animateNextStep = false;
+    }
+
+    this.emit('crypto', 'step', 'selection', 'view', 'playback');
   }
 
   public setSelectedLane(x: number, y: number): void {
@@ -297,8 +423,13 @@ export class AppStore {
   }
 
   public setPlaying(playing: boolean): void {
+    if (playing && !this.state.resultA) return;
     if (this.state.isPlaying === playing) return;
-    if (playing && this.state.currentStep >= this.state.resultA.snapshots.length - 1) {
+    if (
+      playing &&
+      this.state.resultA &&
+      this.state.currentStep >= this.state.resultA.snapshots.length - 1
+    ) {
       this.goToStep(0, false);
     }
     this.state.isPlaying = playing;
@@ -335,6 +466,17 @@ export class AppStore {
 
   public toggleInspector(): void {
     this.state.inspectorOpen = !this.state.inspectorOpen;
+    this.emit('view');
+  }
+
+  public setInspectorTab(tab: InspectorTab, ensureOpen = true): void {
+    const changedTab = this.state.inspectorTab !== tab;
+    const changedOpen = ensureOpen && !this.state.inspectorOpen;
+    if (!changedTab && !changedOpen) return;
+    this.state.inspectorTab = tab;
+    if (ensureOpen) {
+      this.state.inspectorOpen = true;
+    }
     this.emit('view');
   }
 }

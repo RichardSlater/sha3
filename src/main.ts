@@ -1,8 +1,10 @@
 import './styles/main.css';
 import { VoxelPrismScene } from './scene/VoxelPrismScene';
 import { AppStore } from './state/store';
+import { ExplainerModal } from './ui/ExplainerModal';
 import { LaneInspector } from './ui/LaneInspector';
 import { SceneOverlay } from './ui/SceneOverlay';
+import { StepSubtitleBar } from './ui/StepSubtitleBar';
 import { TimelineDock } from './ui/TimelineDock';
 import { TopBar } from './ui/TopBar';
 
@@ -46,9 +48,11 @@ function bootstrap(): void {
 
   const threeContainer = document.getElementById('threeContainer')!;
   const sceneOverlayMount = document.getElementById('sceneOverlayMount')!;
+  const subtitleMount = document.getElementById('subtitleMount')!;
   const topBarMount = document.getElementById('topBarMount')!;
   const inspectorMount = document.getElementById('inspectorMount')!;
   const timelineMount = document.getElementById('timelineMount')!;
+  const explainerModalMount = document.getElementById('explainerModalMount')!;
 
   let overlay: SceneOverlay | null = null;
 
@@ -60,9 +64,23 @@ function bootstrap(): void {
     scene.setCameraPreset(preset);
   });
 
-  new TopBar(topBarMount, store, (text, label) => {
-    void copyText(text, label);
+  const explainerModal = new ExplainerModal(explainerModalMount, (open) => {
+    if (open) {
+      store.setPlaying(false);
+    }
   });
+
+  new TopBar(
+    topBarMount,
+    store,
+    (text, label) => {
+      void copyText(text, label);
+    },
+    () => {
+      explainerModal.open(false);
+    }
+  );
+  new StepSubtitleBar(subtitleMount, store);
   new LaneInspector(inspectorMount, store);
   new TimelineDock(timelineMount, store);
 
@@ -71,19 +89,51 @@ function bootstrap(): void {
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
+    if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      explainerModal.toggle();
+      return;
+    }
+
+    if (explainerModal.isOpen()) {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        explainerModal.close();
+      }
+      return;
+    }
+
     if (e.code === 'Space') {
       e.preventDefault();
-      store.togglePlay();
+      if (store.getState().resultA) store.togglePlay();
+    } else if (e.code === 'ArrowRight' && e.shiftKey) {
+      e.preventDefault();
+      store.goToNextBlock();
+    } else if (e.code === 'ArrowLeft' && e.shiftKey) {
+      e.preventDefault();
+      store.goToPrevBlock();
+    } else if (e.key === ']' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      store.goToNextBlock();
+    } else if (e.key === '[' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      store.goToPrevBlock();
     } else if (e.code === 'ArrowRight') {
       e.preventDefault();
-      store.goToStep(store.getState().currentStep + 1, true);
+      if (store.getState().resultA) {
+        store.goToStep(store.getState().currentStep + 1, true);
+      }
     } else if (e.code === 'ArrowLeft') {
       e.preventDefault();
-      store.goToStep(store.getState().currentStep - 1, true);
+      if (store.getState().resultA) {
+        store.goToStep(store.getState().currentStep - 1, true);
+      }
     } else if (e.code === 'Home') {
       e.preventDefault();
-      store.setPlaying(false);
-      store.goToStep(0, false);
+      if (store.getState().resultA) {
+        store.setPlaying(false);
+        store.goToStep(0, false);
+      }
     } else if (e.key === '1') {
       store.setMode('raw');
     } else if (e.key === '2') {

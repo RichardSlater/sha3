@@ -16,13 +16,19 @@ export class TimelineDock {
   private hudPhaseBlock!: HTMLElement;
   private hudRound!: HTMLElement;
   private hudStepName!: HTMLElement;
-  private hudStepDesc!: HTMLElement;
   private statTotal!: HTMLElement;
   private statRate!: HTMLElement;
   private statCap!: HTMLElement;
   private statDiffWrap!: HTMLElement;
   private statDiff!: HTMLElement;
   private statDiffPct!: HTMLElement;
+
+  private btnReset!: HTMLButtonElement;
+  private btnPrevBlock!: HTMLButtonElement;
+  private btnStepBack!: HTMLButtonElement;
+  private btnPlayPause!: HTMLButtonElement;
+  private btnStepFwd!: HTMLButtonElement;
+  private btnNextBlock!: HTMLButtonElement;
 
   private iconPlay!: SVGElement;
   private iconPause!: SVGElement;
@@ -61,28 +67,38 @@ export class TimelineDock {
             <span id="hudPhaseBlock" class="shrink-0 font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-slate-900/75 border border-cyan-300/18 text-slate-200"></span>
             <span id="hudRound" class="shrink-0 font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-400/30 text-cyan-200"></span>
             <span id="hudStepName" class="shrink-0 font-semibold text-slate-100"></span>
-            <span id="hudStepDesc" class="text-slate-400 text-[11px] truncate hidden md:inline"></span>
           </div>
 
           <div class="flex items-center gap-3 font-mono text-[11px] shrink-0">
             <span class="text-slate-300">Active <strong id="statTotal" class="text-white">0</strong><span class="text-slate-500">/1600</span></span>
             <span class="text-cyan-300">R <strong id="statRate">0</strong></span>
             <span class="text-amber-300">C <strong id="statCap">0</strong></span>
-            <span id="statDiffWrap" class="hidden text-rose-300 bg-rose-500/15 border border-rose-400/30 px-2 py-0.5 rounded-md">
+            <span id="statDiffWrap" title="State Hamming distance: count and percentage of the 1,600 internal state bits differing between Message A and 1-bit-flipped Message B (A ⊕ B)." class="hidden text-rose-300 bg-rose-500/15 border border-rose-400/30 px-2 py-0.5 rounded-md cursor-help">
               Hamming <strong id="statDiff">0</strong> (<span id="statDiffPct">0.0%</span>)
             </span>
           </div>
         </div>
 
         <!-- Row 2: Transport + Speed + Dynamic Scrubber -->
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap lg:flex-nowrap items-center gap-x-3 gap-y-2">
           <div class="flex items-center gap-1 shrink-0">
-            <button id="btnReset" title="Reset to Init (Home)" class="glass-btn p-1.5 rounded-xl cursor-pointer">
+            <button id="btnReset" title="Reset to Init (Home)" aria-label="Reset to Init" class="glass-btn p-1.5 rounded-xl cursor-pointer">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12.066 11.2a1 1 0 000 1.6l5.334 4A1 1 0 0019 16V8a1 1 0 00-1.6-.8l-5.333 4zM4.066 11.2a1 1 0 000 1.6l5.334 4A1 1 0 0011 16V8a1 1 0 00-1.6-.8l-5.334 4z" />
               </svg>
             </button>
-            <button id="btnStepBack" title="Step Back (←)" class="glass-btn p-1.5 rounded-xl cursor-pointer">
+            <button
+              id="btnPrevBlock"
+              title="Previous Sponge Block ([ or Shift+←)"
+              aria-label="Previous Sponge Block"
+              class="glass-btn px-2 py-1.5 rounded-xl text-[10.5px] font-mono flex items-center gap-0.5 cursor-pointer text-cyan-200/90"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 6v12M18 6l-7 6 7 6" />
+              </svg>
+              <span>Blk</span>
+            </button>
+            <button id="btnStepBack" title="Step Back (←)" aria-label="Step Back" class="glass-btn p-1.5 rounded-xl cursor-pointer">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
               </svg>
@@ -90,15 +106,26 @@ export class TimelineDock {
             <button
               id="btnPlayPause"
               title="Play / Pause (Space)"
-              class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 text-slate-950 font-semibold text-xs flex items-center gap-1.5 shadow-[0_0_20px_rgba(34,227,255,0.38)] transition cursor-pointer"
+              class="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 hover:from-cyan-300 hover:to-sky-300 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-400 disabled:border disabled:border-slate-700/60 disabled:opacity-55 disabled:cursor-not-allowed disabled:shadow-none text-slate-950 font-semibold text-xs flex items-center gap-1.5 shadow-[0_0_20px_rgba(34,227,255,0.38)] transition cursor-pointer"
             >
               <svg id="iconPlay" class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
               <svg id="iconPause" class="w-3.5 h-3.5 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" /></svg>
               <span id="playPauseLabel">Play</span>
             </button>
-            <button id="btnStepFwd" title="Step Forward (→)" class="glass-btn p-1.5 rounded-xl cursor-pointer">
+            <button id="btnStepFwd" title="Step Forward (→)" aria-label="Step Forward" class="glass-btn p-1.5 rounded-xl cursor-pointer">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+            <button
+              id="btnNextBlock"
+              title="Next Sponge Block (] or Shift+→)"
+              aria-label="Next Sponge Block"
+              class="glass-btn px-2 py-1.5 rounded-xl text-[10.5px] font-mono flex items-center gap-0.5 cursor-pointer text-cyan-200/90"
+            >
+              <span>Blk</span>
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M18 6v12M6 6l7 6-7 6" />
               </svg>
             </button>
           </div>
@@ -111,15 +138,17 @@ export class TimelineDock {
             <button data-speed="4" class="speed-btn px-2 py-1 text-[10px] font-mono rounded-lg transition cursor-pointer">4x</button>
           </div>
 
-          <!-- Dynamic Multi-Block / Multi-Squeeze Scrubber -->
-          <div class="flex-1 flex flex-col gap-1 min-w-[140px]">
-            <input id="timelineSlider" type="range" min="0" max="122" value="0" class="timeline-slider w-full" aria-label="Algorithm timeline" />
-            <div id="timelineTicks" class="relative h-3.5 text-[9px] font-mono text-slate-400"></div>
-          </div>
+          <!-- Dynamic Multi-Block / Multi-Squeeze Scrubber + Step Counter -->
+          <div class="flex items-center gap-3 flex-1 min-w-[260px]">
+            <div class="flex-1 flex flex-col gap-1 min-w-0">
+              <input id="timelineSlider" type="range" min="0" max="122" value="0" class="timeline-slider w-full" aria-label="Algorithm timeline" />
+              <div id="timelineTicks" class="relative h-3.5 text-[9px] font-mono text-slate-400"></div>
+            </div>
 
-          <!-- Step Counter -->
-          <div class="font-mono text-[11px] text-slate-400 shrink-0 w-16 text-right">
-            <span id="stepCounter" class="text-cyan-200 font-semibold">0</span>/<span id="stepTotal">122</span>
+            <!-- Step Counter -->
+            <div class="font-mono text-[11px] text-slate-400 shrink-0 w-16 text-right">
+              <span id="stepCounter" class="text-cyan-200 font-semibold">0</span>/<span id="stepTotal">122</span>
+            </div>
           </div>
         </div>
       </div>
@@ -128,13 +157,19 @@ export class TimelineDock {
     this.hudPhaseBlock = this.root.querySelector('#hudPhaseBlock')!;
     this.hudRound = this.root.querySelector('#hudRound')!;
     this.hudStepName = this.root.querySelector('#hudStepName')!;
-    this.hudStepDesc = this.root.querySelector('#hudStepDesc')!;
     this.statTotal = this.root.querySelector('#statTotal')!;
     this.statRate = this.root.querySelector('#statRate')!;
     this.statCap = this.root.querySelector('#statCap')!;
     this.statDiffWrap = this.root.querySelector('#statDiffWrap')!;
     this.statDiff = this.root.querySelector('#statDiff')!;
     this.statDiffPct = this.root.querySelector('#statDiffPct')!;
+
+    this.btnReset = this.root.querySelector('#btnReset')!;
+    this.btnPrevBlock = this.root.querySelector('#btnPrevBlock')!;
+    this.btnStepBack = this.root.querySelector('#btnStepBack')!;
+    this.btnPlayPause = this.root.querySelector('#btnPlayPause')!;
+    this.btnStepFwd = this.root.querySelector('#btnStepFwd')!;
+    this.btnNextBlock = this.root.querySelector('#btnNextBlock')!;
 
     this.iconPlay = this.root.querySelector('#iconPlay')!;
     this.iconPause = this.root.querySelector('#iconPause')!;
@@ -147,16 +182,22 @@ export class TimelineDock {
   }
 
   private bindEvents(): void {
-    this.root.querySelector('#btnPlayPause')!.addEventListener('click', () => {
+    this.btnPlayPause.addEventListener('click', () => {
       this.store.togglePlay();
     });
-    this.root.querySelector('#btnStepFwd')!.addEventListener('click', () => {
+    this.btnStepFwd.addEventListener('click', () => {
       this.store.goToStep(this.store.getState().currentStep + 1, true);
     });
-    this.root.querySelector('#btnStepBack')!.addEventListener('click', () => {
+    this.btnStepBack.addEventListener('click', () => {
       this.store.goToStep(this.store.getState().currentStep - 1, true);
     });
-    this.root.querySelector('#btnReset')!.addEventListener('click', () => {
+    this.btnPrevBlock.addEventListener('click', () => {
+      this.store.goToPrevBlock();
+    });
+    this.btnNextBlock.addEventListener('click', () => {
+      this.store.goToNextBlock();
+    });
+    this.btnReset.addEventListener('click', () => {
       this.store.setPlaying(false);
       this.store.goToStep(0, false);
     });
@@ -177,9 +218,9 @@ export class TimelineDock {
     const rawTicks: TimelineTick[] = [];
 
     if (absorbBlocks === 1 && squeezeBlocks === 1) {
-      // Single-block layout spaced cleanly without collisions
+      // Single-block layout spaced cleanly without colliding with Init or Squeeze labels
       rawTicks.push({ index: 0, label: 'Init', accent: 'neutral' });
-      const rounds = [2, 6, 10, 14, 18, 22];
+      const rounds = [4, 8, 12, 16, 20];
       for (const r of rounds) {
         const idx = 2 + r * 5;
         if (idx < maxStep) rawTicks.push({ index: idx, label: `R${r}` });
@@ -201,7 +242,7 @@ export class TimelineDock {
       }
     }
 
-    // Filter out any intermediate tick too close (< 6.5%) to neighbors while keeping first & last
+    // Filter out any intermediate tick too close to neighbors or endpoints while keeping first & last
     const ticks: TimelineTick[] = [];
     for (let i = 0; i < rawTicks.length; i++) {
       const tick = rawTicks[i]!;
@@ -212,7 +253,7 @@ export class TimelineDock {
         continue;
       }
       const prevPct = ticks.length > 0 ? (ticks[ticks.length - 1]!.index / maxStep) * 100 : -100;
-      if (pct - prevPct >= 6.5 && 100 - pct >= 7.5) {
+      if (pct - prevPct >= 8.5 && 100 - pct >= 12.5) {
         ticks.push(tick);
       }
     }
@@ -243,15 +284,80 @@ export class TimelineDock {
   private sync(rebuildTicks: boolean): void {
     const s = this.store.getState();
     const cfg = VARIANTS[s.variant];
+
+    // Play/Pause & Speed always sync cleanly
+    this.iconPlay.classList.toggle('hidden', s.isPlaying);
+    this.iconPause.classList.toggle('hidden', !s.isPlaying);
+    this.playPauseLabel.textContent = s.isPlaying ? 'Pause' : 'Play';
+
+    this.speedBtns.forEach((btn) => {
+      const active = parseFloat(btn.dataset.speed ?? '1') === s.speed;
+      btn.className = active
+        ? 'speed-btn px-2 py-1 text-[10px] font-mono rounded-lg transition cursor-pointer bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
+        : 'speed-btn px-2 py-1 text-[10px] font-mono rounded-lg transition cursor-pointer text-slate-400 hover:text-slate-100 border border-transparent';
+    });
+
+    if (!s.resultA) {
+      this.lastSnapshotCount = -1;
+      this.timelineTicks.innerHTML = '';
+      this.timelineSlider.max = '0';
+      this.timelineSlider.value = '0';
+      this.timelineSlider.disabled = true;
+      this.btnReset.disabled = true;
+      this.btnPrevBlock.disabled = true;
+      this.btnStepBack.disabled = true;
+      this.btnPlayPause.disabled = true;
+      this.btnStepFwd.disabled = true;
+      this.btnNextBlock.disabled = true;
+
+      this.stepCounter.textContent = '—';
+      this.stepTotal.textContent = '—';
+      this.hudPhaseBlock.textContent = 'Invalid Hex';
+      this.hudPhaseBlock.className =
+        'shrink-0 font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-400/35 text-rose-200';
+      this.hudRound.textContent = 'No Result';
+      this.hudRound.className =
+        'shrink-0 font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-slate-900/75 border border-slate-600/40 text-slate-400';
+      this.hudStepName.textContent = 'Trace withheld until hex input is valid';
+      this.statTotal.textContent = '—';
+      this.statRate.textContent = '—';
+      this.statCap.textContent = '—';
+      this.statDiffWrap.classList.add('hidden');
+      return;
+    }
+
     const snaps = s.resultA.snapshots;
     const snap = snaps[s.currentStep];
     if (!snap) return;
 
     const maxStep = snaps.length - 1;
+    const blockTargets = this.store.getBlockStepTargets();
+
+    this.timelineSlider.disabled = false;
     this.timelineSlider.max = String(maxStep);
     this.timelineSlider.value = String(s.currentStep);
     this.stepCounter.textContent = String(s.currentStep);
     this.stepTotal.textContent = String(maxStep);
+
+    this.btnReset.disabled = s.currentStep === 0;
+    this.btnStepBack.disabled = s.currentStep <= 0;
+    this.btnPlayPause.disabled = false;
+    this.btnStepFwd.disabled = s.currentStep >= maxStep;
+    this.btnPrevBlock.disabled = blockTargets.prev === null;
+    this.btnNextBlock.disabled = blockTargets.next === null;
+
+    if (blockTargets.prev !== null) {
+      const targetSnap = snaps[blockTargets.prev]!;
+      this.btnPrevBlock.title = `Previous Sponge Block: ${targetSnap.title} ([ or Shift+←)`;
+    } else {
+      this.btnPrevBlock.title = 'At initial state';
+    }
+    if (blockTargets.next !== null) {
+      const targetSnap = snaps[blockTargets.next]!;
+      this.btnNextBlock.title = `Next Sponge Block: ${targetSnap.title} (] or Shift+→)`;
+    } else {
+      this.btnNextBlock.title = 'At final squeeze block';
+    }
 
     if (rebuildTicks || snaps.length !== this.lastSnapshotCount) {
       this.lastSnapshotCount = snaps.length;
@@ -259,6 +365,8 @@ export class TimelineDock {
     }
 
     // Phase & Block pill
+    this.hudPhaseBlock.className =
+      'shrink-0 font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-slate-900/75 border border-cyan-300/18 text-slate-200';
     if (snap.phase === 'init') {
       this.hudPhaseBlock.textContent = 'Init';
     } else if (snap.phase === 'absorb') {
@@ -279,7 +387,7 @@ export class TimelineDock {
       this.hudRound.className =
         'shrink-0 font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-400/30 text-cyan-200';
     } else if (snap.type === 'squeeze') {
-      this.hudRound.textContent = 'Output';
+      this.hudRound.textContent = 'Read · State Unchanged';
       this.hudRound.className =
         'shrink-0 font-mono text-[10.5px] px-2 py-0.5 rounded-md bg-amber-500/18 border border-amber-400/35 text-amber-200';
     } else {
@@ -289,7 +397,6 @@ export class TimelineDock {
     }
 
     this.hudStepName.textContent = snap.title;
-    this.hudStepDesc.textContent = `— ${snap.desc}`;
 
     // Bit statistics
     const dispState = this.store.getDisplayState(s.currentStep);
@@ -314,18 +421,5 @@ export class TimelineDock {
     } else {
       this.statDiffWrap.classList.add('hidden');
     }
-
-    // Play/Pause state
-    this.iconPlay.classList.toggle('hidden', s.isPlaying);
-    this.iconPause.classList.toggle('hidden', !s.isPlaying);
-    this.playPauseLabel.textContent = s.isPlaying ? 'Pause' : 'Play';
-
-    // Speed buttons
-    this.speedBtns.forEach((btn) => {
-      const active = parseFloat(btn.dataset.speed ?? '1') === s.speed;
-      btn.className = active
-        ? 'speed-btn px-2 py-1 text-[10px] font-mono rounded-lg transition cursor-pointer bg-cyan-500/25 text-cyan-200 border border-cyan-400/40'
-        : 'speed-btn px-2 py-1 text-[10px] font-mono rounded-lg transition cursor-pointer text-slate-400 hover:text-slate-100 border border-transparent';
-    });
   }
 }

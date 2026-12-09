@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FIPS202_VECTORS, VARIANT_ORDER, VARIANTS } from './constants';
 import {
   bytesToHex,
+  countByteRangeDiffBits,
   flipMessageBit,
   laneToHex,
   matchKnownTestVector,
@@ -10,14 +11,18 @@ import {
   runKeccak,
 } from './keccak';
 import { crossCheckWithNoble } from './reference';
+import { isBitExtractedOnSqueeze } from '../scene/picking';
 
 const enc = new TextEncoder();
 
 describe('FIPS 202 SHA-3 & SHAKE Engine', () => {
   it('matches all official NIST FIPS 202 test vectors for all 6 variants', () => {
     for (const vec of FIPS202_VECTORS) {
-      const { bytes, error } = parseHexInput(vec.inputHex);
-      expect(error).toBeNull();
+      const parsed = parseHexInput(vec.inputHex);
+      expect(parsed.valid).toBe(true);
+      expect(parsed.error).toBeNull();
+      if (!parsed.valid) continue;
+      const bytes = parsed.bytes;
       const res = runKeccak(bytes, vec.variant, vec.outBytes);
       expect(res.digest).toBe(vec.expectedHex);
       expect(matchKnownTestVector(vec.variant, bytes, vec.outBytes, res.digest)).toBe(
@@ -25,6 +30,152 @@ describe('FIPS 202 SHA-3 & SHAKE Engine', () => {
       );
       expect(crossCheckWithNoble(bytes, vec.variant, vec.outBytes, res.digest).matches).toBe(true);
     }
+  });
+
+  it('rejects invalid hex with null bytes while keeping empty hex valid (A1)', () => {
+    const odd = parseHexInput('f');
+    expect(odd.valid).toBe(false);
+    expect(odd.bytes).toBeNull();
+    expect(odd.error).toMatch(/even/i);
+
+    const badChars = parseHexInput('gg');
+    expect(badChars.valid).toBe(false);
+    expect(badChars.bytes).toBeNull();
+    expect(badChars.error).toMatch(/invalid hex/i);
+
+    const empty = parseHexInput('');
+    expect(empty.valid).toBe(true);
+    if (empty.valid) {
+      expect(empty.bytes.length).toBe(0);
+    }
+
+    const whitespaceOnly = parseHexInput('   \t ');
+    expect(whitespaceOnly.valid).toBe(true);
+    if (whitespaceOnly.valid) {
+      expect(whitespaceOnly.bytes.length).toBe(0);
+    }
+  });
+
+  it('counts byte-range bit differences accurately (A3)', () => {
+    const a = new Uint8Array([0x00, 0x00, 0xff]);
+    const b = new Uint8Array([0x0f, 0x00, 0x00]);
+    expect(countByteRangeDiffBits(a, b, 0, 1)).toBe(4);
+    expect(countByteRangeDiffBits(a, b, 0, 2)).toBe(4);
+    expect(countByteRangeDiffBits(a, b, 2, 3)).toBe(8);
+    expect(countByteRangeDiffBits(a, b, 0, 3)).toBe(12);
+  });
+
+  it('Walkthrough 1: SHA3-256("abc") exposes padded block composition, little-endian lane (0,0), and unchanged squeeze state', () => {
+    const res = runKeccak(enc.encode('abc'), 'SHA3-256');
+    expect(res.absorbBlocks).toBe(1);
+    expect(res.squeezeBlocks).toBe(1);
+    expect(res.blockMilestoneIndices).toEqual([0, 1, 122]);
+
+    const abs = res.snapshots[1]!;
+    expect(abs.type).toBe('absorb');
+    expect(abs.absorbInfo).toBeDefined();
+    const info = abs.absorbInfo!;
+    expect(info.blockBytes.length).toBe(136);
+    expect(Array.from(info.blockBytes.slice(0, 4))).toEqual([0x61, 0x62, 0x63, 0x06]);
+    expect(info.blockBytes[135]).toBe(0x80);
+    for (let i = 4; i < 135; i++) {
+      expect(info.blockBytes[i]).toBe(0x00);
+      expect(info.byteRoles[i]).toBe('pad-zero');
+    }
+    expect(info.byteRoles.slice(0, 4)).toEqual(['message', 'message', 'message', 'domain']);
+    expect(info.byteRoles[135]).toBe('pad-end');
+
+    // Lane (0,0) = 0x0000000006636261 (little-endian: 'a'=0x61 at LSB)
+    expect(laneToHex(abs.state[0]!)).toBe('0000000006636261');
+    expect(laneToHex(info.laneWords[0]!)).toBe('0000000006636261');
+    // Final rate lane #16 carries 0x80 at MSB byte 7
+    expect(laneToHex(abs.state[16]!)).toBe('8000000000000000');
+    // Capacity lanes remain zero on Absorb
+    for (let i = 17; i < 25; i++) {
+      expect(abs.state[i]).toBe(0n);
+    }
+
+    // Squeeze snapshot reads 32 bytes from lanes 0..3 with internal state unchanged
+    const preSq = res.snapshots[121]!;
+    const sq = res.snapshots[122]!;
+    expect(sq.type).toBe('squeeze');
+    expect(sq.squeezeInfo?.startByte).toBe(0);
+    expect(sq.squeezeInfo?.endByte).toBe(32);
+    expect(sq.squeezeInfo?.extractedBytes).toBe(32);
+    expect(sq.squeezeInfo?.totalExtractedBytes).toBe(32);
+    expect(sq.squeezeInfo?.stateUnchanged).toBe(true);
+    for (let i = 0; i < 25; i++) {
+      expect(sq.state[i]).toBe(preSq.state[i]);
+    }
+    // Highlighted output covers lanes 0..3 (bytes 0..31) only
+    expect(isBitExtractedOnSqueeze(sq, 0, 0, 17)).toBe(true);
+    expect(isBitExtractedOnSqueeze(sq, 3, 63, 17)).toBe(true);
+    expect(isBitExtractedOnSqueeze(sq, 4, 0, 17)).toBe(false);
+  });
+
+  it('Walkthrough 2: SHAKE128 169 output bytes reads 168 B (unchanged), permutes all 1,600 bits, then reads 1 B from start of rate (unchanged)', () => {
+    const res = runKeccak(enc.encode('abc'), 'SHAKE128', 169);
+    const rateLanes = VARIANTS.SHAKE128.rateLanes; // 21 lanes = 168 bytes
+    expect(res.absorbBlocks).toBe(1);
+    expect(res.squeezeBlocks).toBe(2);
+    expect(res.outBytes).toBe(169);
+    expect(res.blockMilestoneIndices).toEqual([0, 1, 122, 243]);
+
+    // Squeeze 1: read 168 bytes (0..167), state unchanged vs snapshot 121
+    const preSq1 = res.snapshots[121]!;
+    const sq1 = res.snapshots[122]!;
+    expect(sq1.type).toBe('squeeze');
+    expect(sq1.squeezeInfo?.startByte).toBe(0);
+    expect(sq1.squeezeInfo?.endByte).toBe(168);
+    expect(sq1.squeezeInfo?.extractedBytes).toBe(168);
+    expect(sq1.squeezeInfo?.totalExtractedBytes).toBe(168);
+    expect(sq1.squeezeInfo?.stateUnchanged).toBe(true);
+    for (let i = 0; i < 25; i++) {
+      expect(sq1.state[i]).toBe(preSq1.state[i]);
+    }
+    // All 21 rate lanes highlighted; capacity lanes 21..24 not highlighted
+    expect(isBitExtractedOnSqueeze(sq1, 0, 0, rateLanes)).toBe(true);
+    expect(isBitExtractedOnSqueeze(sq1, 20, 63, rateLanes)).toBe(true);
+    expect(isBitExtractedOnSqueeze(sq1, 21, 0, rateLanes)).toBe(false);
+
+    // Intermediate permutation (123..242) permutes the entire 1,600-bit state (both rate and capacity change)
+    const preSq2 = res.snapshots[242]!;
+    expect(preSq2.phase).toBe('squeeze');
+    expect(preSq2.type).toBe('iota');
+    expect(preSq2.round).toBe(23);
+    let capChanged = false;
+    for (let i = rateLanes; i < 25; i++) {
+      if (preSq2.state[i] !== sq1.state[i]) capChanged = true;
+    }
+    expect(capChanged).toBe(true);
+
+    // Squeeze 2: read 1 byte (byte 168) from start of rate lane (0,0) bits z=0..7, state unchanged
+    const sq2 = res.snapshots[243]!;
+    expect(sq2.type).toBe('squeeze');
+    expect(sq2.squeezeInfo?.startByte).toBe(168);
+    expect(sq2.squeezeInfo?.endByte).toBe(169);
+    expect(sq2.squeezeInfo?.extractedBytes).toBe(1);
+    expect(sq2.squeezeInfo?.totalExtractedBytes).toBe(169);
+    expect(sq2.squeezeInfo?.stateUnchanged).toBe(true);
+    for (let i = 0; i < 25; i++) {
+      expect(sq2.state[i]).toBe(preSq2.state[i]);
+    }
+    // Only byte 0 (z = 0..7) of lane (0,0) is highlighted as output
+    expect(isBitExtractedOnSqueeze(sq2, 0, 0, rateLanes)).toBe(true);
+    expect(isBitExtractedOnSqueeze(sq2, 0, 7, rateLanes)).toBe(true);
+    expect(isBitExtractedOnSqueeze(sq2, 0, 8, rateLanes)).toBe(false);
+    expect(isBitExtractedOnSqueeze(sq2, 1, 0, rateLanes)).toBe(false);
+    // Extracted 169th byte matches LSB byte of lane (0,0)
+    expect(res.digestBytes[168]).toBe(Number(sq2.state[0]! & 0xffn));
+    expect(sq2.squeezeInfo?.bytes[0]).toBe(res.digestBytes[168]);
+  });
+
+  it('classifies combined domain + final pad bit (0x86 / 0x9f) on rateBytes - 1 boundary', () => {
+    const r = VARIANTS['SHA3-256'].rateBytes;
+    const res = runKeccak(new Uint8Array(r - 1).fill(0x41), 'SHA3-256');
+    const info = res.snapshots[1]!.absorbInfo!;
+    expect(info.blockBytes[r - 1]).toBe(0x86);
+    expect(info.byteRoles[r - 1]).toBe('domain-pad-end');
   });
 
   it('handles pad10*1 boundary conditions (rateBytes - 1, rateBytes, rateBytes + 1)', () => {

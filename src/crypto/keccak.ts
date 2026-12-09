@@ -1,5 +1,14 @@
 import { FIPS202_VECTORS, MASK64, RC, RHO_OFFSETS, VARIANTS } from './constants';
-import type { KeccakResult, KeccakSnapshot, PhaseType, VariantId } from './types';
+import type {
+  AbsorbBlockInfo,
+  HexParseResult,
+  KeccakResult,
+  KeccakSnapshot,
+  PaddedByteRole,
+  PhaseType,
+  SqueezeBlockInfo,
+  VariantId,
+} from './types';
 
 export function rotl64(val: bigint, shift: number): bigint {
   if (shift === 0) return val;
@@ -19,22 +28,26 @@ export function bytesToHex(bytes: Uint8Array): string {
   return hex;
 }
 
-export function parseHexInput(raw: string): { bytes: Uint8Array; error: string | null } {
+export function parseHexInput(raw: string): HexParseResult {
   const cleaned = raw.replace(/\s+/g, '');
   if (cleaned.length === 0) {
-    return { bytes: new Uint8Array(0), error: null };
+    return { valid: true, bytes: new Uint8Array(0), error: null };
   }
   if (!/^[0-9a-fA-F]+$/.test(cleaned)) {
-    return { bytes: new Uint8Array(0), error: 'Invalid hex characters (use 0-9, a-f)' };
+    return { valid: false, bytes: null, error: 'Invalid hex characters (use 0-9, a-f)' };
   }
   if (cleaned.length % 2 !== 0) {
-    return { bytes: new Uint8Array(0), error: 'Hex string must have an even number of digits' };
+    return {
+      valid: false,
+      bytes: null,
+      error: 'Hex string must have an even number of digits',
+    };
   }
   const out = new Uint8Array(cleaned.length / 2);
   for (let i = 0; i < out.length; i++) {
     out[i] = parseInt(cleaned.slice(i * 2, i * 2 + 2), 16);
   }
-  return { bytes: out, error: null };
+  return { valid: true, bytes: out, error: null };
 }
 
 /**
@@ -79,6 +92,28 @@ export function countDigestDiffBits(hexA: string, hexB: string): number {
   for (let i = 0; i < len; i++) {
     const x = parseInt(hexA[i]!, 16) ^ parseInt(hexB[i]!, 16);
     diff += (x & 1) + ((x >> 1) & 1) + ((x >> 2) & 1) + ((x >> 3) & 1);
+  }
+  return diff;
+}
+
+/**
+ * Counts differing bits between two byte buffers over [startByte, endByte).
+ */
+export function countByteRangeDiffBits(
+  bytesA: Uint8Array,
+  bytesB: Uint8Array,
+  startByte = 0,
+  endByte = Math.min(bytesA.length, bytesB.length)
+): number {
+  const lo = Math.max(0, startByte);
+  const hi = Math.min(endByte, bytesA.length, bytesB.length);
+  let diff = 0;
+  for (let i = lo; i < hi; i++) {
+    let x = (bytesA[i]! ^ bytesB[i]!) & 0xff;
+    while (x !== 0) {
+      x &= x - 1;
+      diff++;
+    }
   }
   return diff;
 }
@@ -140,8 +175,8 @@ function runKeccakPermutation(
       round: r,
       step: 'θ',
       symbol: 'θ',
-      title: 'θ — Theta (Column Parity)',
-      desc: 'Computes 5-bit column parities across Y and XORs adjacent columns for rapid diffusion.',
+      title: 'θ — Theta (Column-Parity Mix)',
+      desc: 'XOR-based mixing derived from 5-lane column parities across Y.',
       state: state.slice(),
     });
 
@@ -157,8 +192,8 @@ function runKeccakPermutation(
       round: r,
       step: 'ρ',
       symbol: 'ρ',
-      title: 'ρ — Rho (Bit Rotation)',
-      desc: 'Rotates each 64-bit lane cyclically along the Z-axis by its unique FIPS 202 offset r[x, y].',
+      title: 'ρ — Rho (Bitwise Lane Rotation)',
+      desc: 'Rotates bits cyclically within each 64-bit lane along the Z-axis by its lane-specific FIPS 202 offset r[x, y].',
       state: state.slice(),
     });
 
@@ -180,8 +215,8 @@ function runKeccakPermutation(
       round: r,
       step: 'π',
       symbol: 'π',
-      title: 'π — Pi (Lane Permutation)',
-      desc: 'Permutes the 25 lanes across the 5×5 XY plane: (x, y) → (y, (2x + 3y) mod 5).',
+      title: 'π — Pi (Lane Rearrangement)',
+      desc: 'Rearranges the 25 lane positions across the 5×5 XY array: (x, y) → (y, (2x + 3y) mod 5).',
       state: state.slice(),
     });
 
@@ -205,8 +240,8 @@ function runKeccakPermutation(
       round: r,
       step: 'χ',
       symbol: 'χ',
-      title: 'χ — Chi (Non-linear Row Mix)',
-      desc: 'Applies non-linear bitwise mixing along each 5-bit X row: A[x] ⊕ (¬A[x+1] ∧ A[x+2]).',
+      title: 'χ — Chi (Nonlinear Row Mix)',
+      desc: 'Applies a nonlinear bitwise transformation across each 5-bit X row: A[x] ⊕ (¬A[x+1] ∧ A[x+2]).',
       state: state.slice(),
     });
 
@@ -222,7 +257,7 @@ function runKeccakPermutation(
       step: 'ι',
       symbol: 'ι',
       title: 'ι — Iota (Round Constant)',
-      desc: `XORs round constant RC[${r}] (0x${laneToHex(rc)}) into lane (0, 0) to break round symmetry.`,
+      desc: `XORs round-specific constant RC[${r}] (0x${laneToHex(rc)}) into lane (0, 0) to break symmetry between rounds.`,
       state: state.slice(),
     });
   }
@@ -248,6 +283,7 @@ export function runKeccak(
   const absorbBlocks = paddedBytes.length / cfg.rateBytes;
   let state: bigint[] = new Array<bigint>(25).fill(0n);
   const snapshots: KeccakSnapshot[] = [];
+  const blockMilestoneIndices: number[] = [0];
 
   snapshots.push({
     index: 0,
@@ -257,23 +293,64 @@ export function runKeccak(
     round: -1,
     step: 'Init',
     symbol: '0',
-    title: 'Initial Sponge State',
-    desc: '1600-bit state (5×5×64) initialized to all zeros before absorbing message blocks.',
+    title: 'Initial Internal State',
+    desc: '1,600-bit internal state (25 lanes × 64 bits) initialised to all zeros before Absorption begins.',
     state: state.slice(),
   });
 
   // Absorbing phase
+  const totalPaddedLen = paddedBytes.length;
   for (let b = 0; b < absorbBlocks; b++) {
     const base = b * cfg.rateBytes;
+    const blockBytes = paddedBytes.slice(base, base + cfg.rateBytes);
+    const byteRoles: PaddedByteRole[] = new Array(cfg.rateBytes);
+    let msgByteCount = 0;
+    let hasDomainByte = false;
+    let hasPadEndByte = false;
+
+    for (let k = 0; k < cfg.rateBytes; k++) {
+      const globalIdx = base + k;
+      if (globalIdx < msgBytes.length) {
+        byteRoles[k] = 'message';
+        msgByteCount++;
+      } else if (globalIdx === msgBytes.length && globalIdx === totalPaddedLen - 1) {
+        byteRoles[k] = 'domain-pad-end';
+        hasDomainByte = true;
+        hasPadEndByte = true;
+      } else if (globalIdx === msgBytes.length) {
+        byteRoles[k] = 'domain';
+        hasDomainByte = true;
+      } else if (globalIdx === totalPaddedLen - 1) {
+        byteRoles[k] = 'pad-end';
+        hasPadEndByte = true;
+      } else {
+        byteRoles[k] = 'pad-zero';
+      }
+    }
+
+    const laneWords: bigint[] = new Array<bigint>(cfg.rateLanes);
     for (let i = 0; i < cfg.rateLanes; i++) {
       let lane = 0n;
       const laneOffset = base + i * 8;
       for (let j = 0; j < 8; j++) {
         lane |= BigInt(paddedBytes[laneOffset + j]!) << BigInt(j * 8);
       }
+      laneWords[i] = lane;
       state[i] = state[i]! ^ lane;
     }
 
+    const absorbInfo: AbsorbBlockInfo = {
+      blockIndex: b,
+      blockBytes,
+      byteRoles,
+      msgByteStart: base,
+      msgByteCount,
+      hasDomainByte,
+      hasPadEndByte,
+      laneWords,
+    };
+
+    blockMilestoneIndices.push(snapshots.length);
     snapshots.push({
       index: snapshots.length,
       type: 'absorb',
@@ -283,8 +360,9 @@ export function runKeccak(
       step: 'Absorb',
       symbol: '⊕',
       title: absorbBlocks > 1 ? `Absorb Block ${b + 1}/${absorbBlocks}` : 'Absorb Message Block',
-      desc: `XORs ${cfg.rateLanes} padded lanes (${cfg.rateBytes} B) into Rate; ${cfg.capLanes} Capacity lanes remain untouched.`,
+      desc: `XORs ${cfg.rateLanes} padded lanes (${cfg.rateBytes} B) into Rate; ${cfg.capLanes} Capacity lanes are not directly modified here.`,
       state: state.slice(),
+      absorbInfo,
     });
 
     state = runKeccakPermutation(state, 'absorb', b, snapshots);
@@ -300,6 +378,7 @@ export function runKeccak(
       state = runKeccakPermutation(state, 'squeeze', squeezeBlock, snapshots);
     }
 
+    const startByte = outOffset;
     const take = Math.min(outBytes - outOffset, cfg.rateBytes);
     let blockRead = 0;
     for (let laneIdx = 0; laneIdx < cfg.rateLanes && blockRead < take; laneIdx++) {
@@ -312,6 +391,18 @@ export function runKeccak(
     }
 
     const totalSqueezeBlocks = Math.ceil(outBytes / cfg.rateBytes);
+    const squeezeInfo: SqueezeBlockInfo = {
+      blockIndex: squeezeBlock,
+      startByte,
+      endByte: outOffset,
+      extractedBytes: take,
+      totalExtractedBytes: outOffset,
+      totalOutBytes: outBytes,
+      bytes: digestBytes.slice(startByte, outOffset),
+      stateUnchanged: true,
+    };
+
+    blockMilestoneIndices.push(snapshots.length);
     snapshots.push({
       index: snapshots.length,
       type: 'squeeze',
@@ -326,11 +417,12 @@ export function runKeccak(
           : 'Squeeze Digest',
       desc:
         totalSqueezeBlocks > 1
-          ? `Extracts ${take} bytes (${take * 8} bits) from Rate lanes (${outOffset}/${outBytes} B total).`
-          : `Extracts ${take} bytes (${take * 8} bits) from the first ${Math.ceil(take / 8)} Rate lanes in little-endian order.`,
+          ? `Reads ${take} byte${take === 1 ? '' : 's'} (${take * 8} bits) from Rate lanes (${outOffset}/${outBytes} B total) — internal state unchanged.`
+          : `Reads ${take} byte${take === 1 ? '' : 's'} (${take * 8} bits) from the first ${Math.ceil(take / 8)} Rate lane${Math.ceil(take / 8) === 1 ? '' : 's'} in little-endian order — internal state unchanged.`,
       state: state.slice(),
       extractedBytes: take,
       totalExtractedBytes: outOffset,
+      squeezeInfo,
     });
 
     squeezeBlock++;
@@ -340,8 +432,10 @@ export function runKeccak(
     snapshots,
     digest: bytesToHex(digestBytes),
     digestBytes,
+    paddedBytes,
     absorbBlocks,
     squeezeBlocks: squeezeBlock,
     outBytes,
+    blockMilestoneIndices,
   };
 }
